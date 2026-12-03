@@ -1,15 +1,18 @@
 // Service Worker: macht IP2TGT als Web-App installierbar und spart Datenvolumen.
-// - Eigene Dateien: "network first" (Updates kommen sofort an), für den Notfall zwischengespeichert.
+// - Eigene Dateien: immer beim Server nachgefragt ("network first", HTTP-Cache wird umgangen), damit
+//   Updates sofort ankommen; der Zwischenspeicher dient nur als Notfall ohne Netz.
 // - Luftbild-, Gelände- und 3D-Kacheln: "cache first" – einmal geladen, kommen sie aus dem Speicher
 //   (laufender Zwischenspeicher, begrenzt) bzw. aus einem gespeicherten Planungsgebiet (dauerhaft).
 // - Bibliotheken (Cesium, Leaflet, Schriften): versionierte URLs, "cache first".
-const CACHE = "ip2tgt-v22";
+const CACHE = "ip2tgt-v26";
 const TILE_CACHE = "ip2tgt-tiles-v1";
 const LIB_CACHE = "ip2tgt-lib-v1";
 const TILE_MAX = 25000; // Einträge im laufenden Kachelspeicher (älteste fliegen raus)
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "./index.html", "./manifest.webmanifest"])));
+  e.waitUntil(
+    caches.open(CACHE).then((c) => c.addAll(["./", "./index.html", "./manifest.webmanifest"].map((u) => new Request(u, { cache: "reload" })))),
+  );
   self.skipWaiting();
 });
 
@@ -76,8 +79,13 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return;
   const u = new URL(req.url);
   if (u.origin === self.location.origin) {
+    // Seitenaufrufe: eigene Anfrage (Navigations-Requests lassen sich nicht mit Optionen kopieren)
+    const net =
+      req.mode === "navigate"
+        ? fetch(req.url, { cache: "no-store", credentials: "same-origin" })
+        : fetch(req, { cache: "no-cache" });
     e.respondWith(
-      fetch(req)
+      net
         .then((res) => {
           if (res.ok) {
             const copy = res.clone();
