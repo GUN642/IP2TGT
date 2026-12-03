@@ -3,8 +3,8 @@
 // abgelegt. Danach kommen Änderungen innerhalb des Gebiets ohne erneuten Download aus (auch bei
 // langsamer oder fehlender Verbindung). Der Service Worker liefert die Kacheln aus dem Speicher.
 
-import { overpassQuery, buildingAreaQuery } from "./buildings.js?v=26";
-import { obstacleAreaQuery } from "./obstacles.js?v=26";
+import { overpassQuery, buildingAreaQuery } from "./buildings.js?v=27";
+import { obstacleAreaQuery } from "./obstacles.js?v=27";
 
 const IDX_KEY = "ip2tgt.areas";
 const PREFIX = "ip2tgt-area-";

@@ -31,12 +31,14 @@ const STEPS = [
     html: `<p>Mit <b>＋ Weitere LZ / Luftfahrzeug</b> planst du mehrere Hubschrauber über <b>einen gemeinsamen IP</b> –
       jeder landet in seiner eigenen LZ.</p>
       <ul>
-        <li><b>IP-Zeit</b> (+m:ss): wann das Luftfahrzeug den IP passiert, relativ zum ersten.</li>
+        <li><b>IP-Zeit</b> (+m:ss): wann das Luftfahrzeug den IP passiert, relativ zum ersten (neue LZ: +3 s).</li>
         <li><b>Bodenzeit</b>: wie lange es in der LZ steht; danach hebt es ab und fliegt auf dem <b>Abflugkurs</b> weg.</li>
         <li><b>★ Eigene</b>: das Luftfahrzeug, in dessen Cockpit du sitzt (HUD, Telemetrie).</li>
       </ul>
       <p>Im 3D-Anflug fliegen alle gleichzeitig, mit Callsign über dem Luftfahrzeug. Die Box <b>Verkehr</b> zeigt Abstand,
-      Uhrzeit-Position und Höhe der anderen sowie den geringsten Abstand im ganzen Ablauf (⚠ auf der Zeitleiste).</p>`,
+      Uhrzeit-Position und Höhe der anderen sowie den geringsten Abstand im ganzen Ablauf (⚠ auf der Zeitleiste).
+      Mit <b>◎</b> in der Steuerleiste, <kbd>Tab</kbd> oder einem Klick in die Verkehrsbox wechselst du zu einer anderen
+      Maschine. 10 s nach dem Abheben wird eine Maschine ausgeblendet, die Kamera fährt zur Landezone.</p>`,
   },
   {
     title: "2 · Auf der Karte wählen",
@@ -64,7 +66,7 @@ const STEPS = [
         <li><b>Geländefolgend:</b> hält die eingestellte Radarhöhe über Gelände und Hindernissen.</li>
         <li><b>Konstant über LZ:</b> fliegt gerade in LZ-Elevation + Anflughöhe bis zur Verzögerung.</li>
         <li>Anflughöhe (Standard 100 ft AGL) und Ground Speed (Standard 80 kt) per Regler oder Zahl; unter <i>Erweitert</i> Verzögerungspunkt, Vorlauf, Hover-Höhe und Sinkrate.</li>
-        <li>Muster je LZ: <b>CH-53G</b>, <b>CH-47F</b> oder <b>H145M LUH SOF</b>.</li>
+        <li>Muster je LZ: <b>CH-53</b>, <b>CH-47F</b> oder <b>H145M LUH SOF</b>.</li>
       </ul>`,
   },
   {
@@ -103,9 +105,10 @@ const STEPS = [
       Alternate usw. ergänzen und <b>📄 Approach Plate erstellen</b> wählen. LZ-Name, Callsign und Abflugkurs kommen aus der LZ.</p>
       <ul>
         <li>Links die Strecke IP → TGT mit Distanzmarken, Kurs und Zeit, rechts das LZ-Detail mit Abständen zu Hindernissen.</li>
-        <li>Die übrigen LZs vom selben IP sind gestrichelt eingezeichnet.</li>
-        <li>Hintergrund oben umschaltbar: Luftbild (automatisch, Esri, Bing, 3D-Globus), Topo oder OSM.</li>
-        <li>Export als <b>PNG</b> oder <b>Drucken/PDF</b> (A4 quer).</li>
+        <li>Die übrigen LZs vom selben IP sind gestrichelt eingezeichnet; Hubschraubersymbole maßstabsgetreu mit Chalk-Markierung.</li>
+        <li>Leitungen, Masten und Hindernisse sind rot eingezeichnet.</li>
+        <li>Hintergrund oben umschaltbar: Luftbild (automatisch, Esri, Bing, Google, 3D-Globus), Topo oder OSM.</li>
+        <li>Export als <b>PowerPoint</b> (alles bearbeitbar), <b>PNG</b> oder <b>Drucken/PDF</b> (A4 quer).</li>
       </ul>`,
   },
   {

@@ -89,3 +89,76 @@ export function isBlankImage(im) {
     return false;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Google Maps 2D-Luftbild (eigener Google-Key oder über Cesium ion)
+// ---------------------------------------------------------------------------
+
+const GOOGLE_ION_ASSET = 3830184; // „Google Maps 2D“ in Cesium ion
+let googleKey = "";
+let googleProv = null;
+let googleDown = 0;
+
+/** Schlüssel aus den Einstellungen übernehmen (Google-API-Key optional) */
+export function setImageryKeys(k = {}) {
+  if ((k.google || "") !== googleKey) {
+    googleKey = k.google || "";
+    googleProv = null;
+    googleDown = 0;
+  }
+}
+
+function googleProvider() {
+  if (!googleProv) {
+    const opts = { mapType: "satellite", language: "de", region: "DE" };
+    const G = Cesium.Google2DImageryProvider;
+    const p = !G
+      ? Promise.reject(new Error("Google 2D wird von dieser Cesium-Version nicht unterstützt"))
+      : googleKey
+        ? G.fromUrl({ ...opts, key: googleKey })
+        : G.fromIonAssetId({ ...opts, assetId: GOOGLE_ION_ASSET });
+    googleProv = withTimeout(p, 10000, "Google-Luftbild nicht erreichbar");
+  }
+  return googleProv;
+}
+
+/** Google-Luftbildkachel (Web Mercator x/y/z) als Canvas oder null */
+export async function googleTile(x, y, z, onErr = () => {}) {
+  if (Date.now() < googleDown) return null;
+  let p;
+  try {
+    p = await googleProvider();
+  } catch (e) {
+    googleProv = null;
+    googleDown = Date.now() + 60000;
+    onErr(e?.message || String(e));
+    return null;
+  }
+  try {
+    const im = await withTimeout(Promise.resolve(p.requestImage(x, y, z)), 15000, "Zeitüberschreitung");
+    if (!im) return null;
+    const c = toCanvas(im);
+    return isBlankImage(c) ? null : c;
+  } catch (e) {
+    onErr(e?.message || String(e));
+    return null;
+  }
+}
+
+/** Letzte Rückfallebene für die Anzeige: Esri-Kachel als normales Bild (ohne CORS; nur zum Anzeigen,
+ *  nicht für den Export geeignet). Hilft, wenn ein Proxy/Browser die CORS-Abfrage blockiert. */
+export function esriImgTile(x, y, z) {
+  return new Promise((resolve) => {
+    const im = new Image();
+    const t = setTimeout(() => resolve(null), 15000);
+    im.onload = () => {
+      clearTimeout(t);
+      resolve(im.naturalWidth ? im : null);
+    };
+    im.onerror = () => {
+      clearTimeout(t);
+      resolve(null);
+    };
+    im.src = `${ESRI}${z}/${y}/${x}`;
+  });
+}

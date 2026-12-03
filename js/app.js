@@ -1,23 +1,23 @@
 // IP2TGT – Hauptanwendung: UI, Szenen-Setup, Kameras, Simulationsschleife.
 
-import * as geo from "./geo.js?v=26";
-import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=26";
-import { getHelicopterDef } from "./models.js?v=26";
-import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=26";
-import { VisualMode } from "./nvg.js?v=26";
-import { Hud } from "./hud.js?v=26";
-import { mountCockpit, moveCockpit } from "./cockpit.js?v=26";
-import { createCapture } from "./capture.js?v=26";
-import { initTutorial } from "./tutorial.js?v=26";
-import { initChangelog, APP_VERSION } from "./changelog.js?v=26";
-import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=26";
-import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=26";
-import { loadObstacles, obstacleQuery } from "./obstacles.js?v=26";
-import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=26";
-import { renderPlate } from "./plate.js?v=26";
-import { bingTile, toCanvas, isBlankImage } from "./imagery.js?v=26";
-import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=26";
-import { SkyFx } from "./skyfx.js?v=26";
+import * as geo from "./geo.js?v=27";
+import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=27";
+import { getHelicopterDef } from "./models.js?v=27";
+import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=27";
+import { VisualMode } from "./nvg.js?v=27";
+import { Hud } from "./hud.js?v=27";
+import { mountCockpit, moveCockpit } from "./cockpit.js?v=27";
+import { createCapture } from "./capture.js?v=27";
+import { initTutorial } from "./tutorial.js?v=27";
+import { initChangelog, APP_VERSION } from "./changelog.js?v=27";
+import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=27";
+import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=27";
+import { loadObstacles, obstacleQuery } from "./obstacles.js?v=27";
+import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=27";
+import { renderPlate } from "./plate.js?v=27";
+import { bingTile, googleTile, setImageryKeys, toCanvas, isBlankImage } from "./imagery.js?v=27";
+import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=27";
+import { SkyFx } from "./skyfx.js?v=27";
 
 const Cesium = window.Cesium;
 const { NM, FT, KT } = geo;
@@ -118,6 +118,7 @@ const DEFAULT_ION_TOKEN =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJub25jZSI6IktxNERkWWJCSElNMTQ1eVMiLCJqdGkiOiJiOGY1NWVkMi1lZjI4LTRhNzgtYjgzMy1hYTVmY2Q2MDQzMWIiLCJpZCI6NTMwMDM4LCJpc3MiOiJodHRwczovL2FwaS5jZXNpdW0uY29tIiwiYXVkIjoidW5kZWZpbmVkX2RlZmF1bHQiLCJpYXQiOjE3OTI0MDE1NjN9.Vw5M193t72Yn1dDU4-MhxNWOgt-T33aMk8hyzvnYCAA";
 const userIonToken = store.get("ionToken", "");
 const keys = { ion: userIonToken || DEFAULT_ION_TOKEN, google: store.get("googleKey", "") };
+setImageryKeys(keys);
 
 // Mission aus URL-Hash (teilbarer Link)
 (function readHash() {
@@ -323,7 +324,16 @@ async function setupData() {
       await addImagery();
       data.tileset = await Cesium.createGooglePhotorealistic3DTileset(
         { key: keys.google || undefined, onlyUsingWithGoogleGeocoder: true },
-        { maximumScreenSpaceError: QUALITY[cfg.quality].sse3d, shadows: Cesium.ShadowMode.RECEIVE_ONLY },
+        {
+          maximumScreenSpaceError: QUALITY[cfg.quality].sse3d,
+          shadows: Cesium.ShadowMode.RECEIVE_ONLY,
+          // Tiefflug: Kamera bewegt sich ständig – Kacheln nicht zurückstellen oder verwerfen,
+          // sonst bleiben grobe, graue Vorstufen im Bild stehen
+          cullRequestsWhileMoving: false,
+          foveatedScreenSpaceError: false,
+          cacheBytes: (isMobile ? 768 : 2048) * 1048576,
+          maximumCacheOverflowBytes: (isMobile ? 512 : 2048) * 1048576,
+        },
       );
       scene.primitives.add(data.tileset);
       globe.show = false;
@@ -361,7 +371,8 @@ let mission = null;
 const LZ_COLORS = ["#ff5c7a", "#5cc8ff", "#c38bff", "#ffd84d", "#7dff8a", "#ff9e5c", "#5cffe1", "#ff7de9"];
 const lzColor = (i) => LZ_COLORS[i % LZ_COLORS.length];
 const DEP_LEN = 3000; // dargestellte Abflugstrecke ab LZ (m)
-const HELI_NAMES = { CH53: "CH-53G", CH47: "CH-47F", H145: "H145M" };
+const IP_SPACING = 3; // s Abstand am IP zwischen aufeinanderfolgenden Luftfahrzeugen
+const HELI_NAMES = { CH53: "CH-53", CH47: "CH-47F", H145: "H145M" };
 
 function readNumber(id, def) {
   const v = parseFloat($(id).value);
@@ -862,7 +873,7 @@ function bindLzCards() {
     // Callsign hochzählen (HAWK 11 -> HAWK 12), IP-Zeit +30 s, Muster wie zuvor
     const cs = (prev.cs || "").replace(/(\d+)\s*$/, (d) => String(+d + 1).padStart(d.length, "0"));
     cfg.lzs.push(
-      newLz({ heli: prev.heli, cs: cs !== prev.cs ? cs : "", ipT: (+prev.ipT || 0) + 30, ground: prev.ground, name: "" }),
+      newLz({ heli: prev.heli, cs: cs !== prev.cs ? cs : "", ipT: (+prev.ipT || 0) + IP_SPACING, ground: prev.ground, name: "" }),
     );
     refreshLzCards();
     const cards = document.querySelectorAll(".lz-card");
@@ -1134,7 +1145,9 @@ function updateHeliMatrices(ac, st, simT) {
     scratch.body,
   );
   if (!ac) return { pos, body };
-  ac.body.modelMatrix = body;
+  // eigene Matrix je Rumpf: Model übernimmt die Referenz, eine geteilte Matrix würde alle Rümpfe
+  // an die Position des zuletzt berechneten Luftfahrzeugs setzen
+  ac.body.modelMatrix = Cesium.Matrix4.clone(body, ac.bodyM || (ac.bodyM = new Cesium.Matrix4()));
   ac.def.rotors.forEach((r, i) => {
     const omega = (r.rpm / 60) * 2 * Math.PI * r.dir;
     let local = Cesium.Matrix3.IDENTITY;
@@ -1481,10 +1494,13 @@ function refreshPlateLzSelect(legs) {
 }
 
 /** Reihenfolge am IP (für SEQUENCE, falls nicht eingetragen) */
+const ipOrder = (m) => [...m.legs].sort((a, b) => a.ipT - b.ipT || a.i - b.i);
 function autoSequence(m, leg) {
-  const order = [...m.legs].sort((a, b) => a.ipT - b.ipT || a.i - b.i);
+  const order = ipOrder(m);
   return `${order.indexOf(leg) + 1} / ${order.length}`;
 }
+/** Chalk-Nummer = Reihenfolge am IP */
+const chalkOf = (m, leg) => ipOrder(m).indexOf(leg) + 1;
 
 async function makePlate() {
   saveInputs();
@@ -1533,7 +1549,18 @@ async function makePlate() {
       // weitere LZs (gleicher IP) zur Orientierung / Deconfliction
       others: mAll.legs
         .filter((l) => l !== m)
-        .map((l) => ({ lat: l.tgt.lat, lon: l.tgt.lon, name: l.name, cs: l.cs, depTrue: l.depTrue })),
+        .map((l) => ({
+          lat: l.tgt.lat,
+          lon: l.tgt.lon,
+          name: l.name,
+          cs: l.cs,
+          depTrue: l.depTrue,
+          courseTrue: l.courseTrue,
+          heli: l.heli,
+          chalk: chalkOf(mAll, l),
+        })),
+      heli: m.heli,
+      chalk: chalkOf(mAll, m),
       unit: UNIT(),
       astro: plateAstro(m),
       lzDiameter: Math.max(10, cfg.plDiameter || 60),
@@ -1557,12 +1584,21 @@ async function makePlate() {
     // Reihenfolge: Bing (Cesium ion) -> Bildquelle des Globus -> (plate.js) Esri direkt.
     // Einfarbige Kacheln (z. B. Sperrbilder eines Proxys) gelten als Fehlschlag.
     P.tileSource = async (x, y, z, d, mode) => {
+      if (mode === "google") {
+        const g = await googleTile(x, y, z, (msg) => note(d, `Google: ${msg}`));
+        d.google[g ? "ok" : "fail"]++;
+        return g;
+      }
       let im = await bingTile(x, y, z, (msg) => note(d, `Bing: ${msg}`));
       if (im && isBlankImage(im)) {
         note(d, "Bing: leere Kacheln");
         im = null;
       }
       d.bing[im ? "ok" : "fail"]++;
+      if (!im && mode === "aerial") {
+        im = await googleTile(x, y, z, (msg) => note(d, `Google: ${msg}`));
+        d.google[im ? "ok" : "fail"]++;
+      }
       if (!im && mode === "aerial" && globeOk && z <= (prov.maximumLevel ?? 19)) {
         im = await Promise.race([
           Promise.resolve(prov.requestImage(x, y, z)),
@@ -1587,6 +1623,7 @@ async function makePlate() {
     $("plMapDlg").value = cfg.plMap;
     const res = await renderPlate($("plateCanvas"), P, (t) => ($("plateStatus").textContent = t));
     if (res.cancelled) return;
+    lastVector = res.vector;
     const diagTxt = plateDiag(res);
     if (diagTxt) console.info(diagTxt);
     if (!res.tilesOk) osmErrors.push(cfg.plMap === "topo" || cfg.plMap === "osm" ? "Kartenkacheln" : "Luftbild");
@@ -1612,12 +1649,13 @@ function plateDiag(res) {
   const dg = res.diag;
   if (!res.aerial || !dg) return "";
   const n = (o) => (o.ok + o.fail ? `${o.ok}/${o.ok + o.fail}` : "–");
-  const parts = [`Bing ${n(dg.bing)}`, `Globus ${n(dg.globe)}`, `Esri ${n(dg.esri.fetch)}`];
+  const parts = [`Bing ${n(dg.bing)}`, `Google ${n(dg.google)}`, `Globus ${n(dg.globe)}`, `Esri ${n(dg.esri.fetch)}`];
   if (dg.esri.img.ok + dg.esri.img.fail) parts.push(`Esri(img) ${n(dg.esri.img)}`);
   if (dg.capture) parts.push(`Aufnahme ${dg.capture - (dg.captureBlank || 0)}/${dg.capture}`);
   return `Luftbild-Kacheln: ${parts.join(", ")}${dg.errors.length ? " · " + dg.errors.join(" · ") : ""}`;
 }
 let lastPlate = null;
+let lastVector = null;
 
 function plateDataUrl() {
   try {
@@ -1717,31 +1755,13 @@ async function startMission() {
       };
     });
     sim.ownAc = sim.fleet.find((a) => a.own);
-    // Eigener Abflug so weit verlängern, bis alle anderen fertig sind (sonst stünde man in der Luft)
-    const need = Math.max(...sim.fleet.map((a) => a.traj.total)) - sim.ownAc.traj.total;
-    if (need > 1) {
-      const a = sim.ownAc,
-        leg = a.leg;
-      const end = geo.direct(leg.tgt.lat, leg.tgt.lon, leg.depTrue, DEP_LEN + need * leg.gs + 300);
-      const dep = makePath([leg.tgt, end], ds);
-      const pts = dep.pts.slice(1);
-      let g = (await sampleTerrarium(pts, 14)).map((x) => x + N);
-      if (data.obst && cfg.obstacles) {
-        const oh = data.obst.profile(pts);
-        g = g.map((x, i) => Math.max(x, oh[i]));
-      }
-      const Gd = smoothGroundProfile(Float64Array.from([a.gTGT, ...g]), ds, leg.gs);
-      a.params = { ...a.params, dep, depProfile: { ds, G: Gd } };
-      a.traj = buildTrajectory(a.params);
-    }
-    heli = sim.ownAc.obj;
-    sim.traj = sim.ownAc.traj;
-    sim.total = Math.max(...sim.fleet.map((a) => a.traj.total));
-    sim.orbit.range = chaseRange();
+    // 10 s nach dem Abheben ist ein Luftfahrzeug „weg“ (wird ausgeblendet, kein weiterer Abflug nötig)
+    for (const a of sim.fleet) a.tEnd = isFinite(a.traj.times.liftoff) ? Math.min(a.traj.total, a.traj.times.liftoff + AC_LINGER) : a.traj.total;
+    sim.missionAll = m;
+    setFocus(sim.ownAc, false);
+    sim.total = Math.max(...sim.fleet.map((a) => a.tEnd));
     applyCockpitFrame();
     analyzeTraffic();
-    sim.mission = m;
-    sim.tgtCarto = sim.ownAc.tgtCarto;
     sim.t = 0;
     sim.prevAlt = null;
     sim.ralt = m.agl;
@@ -1758,6 +1778,7 @@ async function startMission() {
     }
     buildTimelineMarks();
     buildTrafficBox();
+    buildFocusSel();
     document.body.classList.add("sim");
     $("controls").hidden = false;
     $("telemetry").hidden = false;
@@ -1795,6 +1816,59 @@ async function startMission() {
 // Verkehr / Deconfliction
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Fokus: Kamera, HUD und Telemetrie folgen einem wählbaren Luftfahrzeug
+// ---------------------------------------------------------------------------
+
+const AC_LINGER = 10;
+const CAM_TRANS_MS = 2500; // Dauer der Kamerafahrt zur LZ // s nach dem Abheben bis zum Ausblenden
+
+function setFocus(ac, ui = true) {
+  if (!ac) return;
+  sim.focusAc = ac;
+  sim.camFrom = null;
+  heli = ac.obj;
+  sim.traj = ac.traj;
+  sim.mission = { ...sim.missionAll, ...ac.leg, legs: sim.missionAll.legs, ownIdx: sim.missionAll.ownIdx };
+  sim.tgtCarto = ac.tgtCarto;
+  sim.lastSt = ac.lastSt;
+  sim.prevAlt = null;
+  sim.orbit.range = chaseRange();
+  ac.endHandled = sim.t > ac.tEnd;
+  if (!ui) return;
+  buildTimelineMarks();
+  $("focusSel").value = String(sim.fleet.indexOf(ac));
+  document.querySelectorAll("#trafficList .tr-row, #trafficOwn").forEach((r) => r.classList.toggle("focus", +r.dataset.f === sim.fleet.indexOf(ac)));
+  drawRoute(sim.mission);
+  toast(`Ansicht: ${ac.leg.cs || ac.leg.name} (${ac.obj.def.name.split(" ")[0]} → ${ac.leg.name})${ac.own ? " · eigene Maschine" : ""}`, false, 2500);
+}
+function cycleFocus(d = 1) {
+  if (!sim.fleet || sim.fleet.length < 2) return;
+  const i = sim.fleet.indexOf(sim.focusAc);
+  setFocus(sim.fleet[(i + d + sim.fleet.length) % sim.fleet.length]);
+}
+function buildFocusSel() {
+  const sel = $("focusSel");
+  sel.innerHTML = sim.fleet
+    .map((a, i) => `<option value="${i}">${a.own ? "★ " : ""}${escapeHtml(a.leg.cs || a.leg.name)} → ${escapeHtml(a.leg.name)}</option>`)
+    .join("");
+  sel.value = String(sim.fleet.indexOf(sim.focusAc));
+  $("focusWrap").hidden = sim.fleet.length < 2;
+}
+/** Fokus-Maschine 10 s nach dem Abheben ausgeblendet: Kamera zur Landezone */
+function checkFocusEnd() {
+  const ac = sim.focusAc;
+  if (!ac) return;
+  const ended = sim.t > ac.tEnd;
+  if (ended && !ac.endHandled) {
+    ac.endHandled = true;
+    if (sim.view === "cockpit" || sim.view === "chase") {
+      sim.camFrom = { pos: Cesium.Cartesian3.clone(camera.positionWC), dir: Cesium.Cartesian3.clone(camera.directionWC), t0: performance.now() };
+      setView("lz");
+    }
+  } else if (!ended) ac.endHandled = false;
+}
+
 const SEP_RED = 150,
   SEP_AMBER = 500; // m
 
@@ -1808,13 +1882,14 @@ function analyzeTraffic() {
       tMin = 0,
       lzMin = Infinity,
       tLz = 0;
-    const T = Math.min(own.traj.total, ac.traj.total);
+    const T = Math.min(own.tEnd, ac.tEnd);
     for (let t = 0; t <= T; t += 0.5) {
       const a = own.traj.sample(t, own.gTGT),
         b = ac.traj.sample(t, ac.gTGT);
       const dx = (b.lon - a.lon) * kx,
         dy = (b.lat - a.lat) * 111320;
-      if (!(a.onGround && b.onGround)) {
+      // am Boden oder gemeinsam in Reihe auf dem Weg zum IP (geplanter Abstand) zählt nicht als Konflikt
+      if (!(a.onGround && b.onGround) && !(a.phaseIndex === 0 && b.phaseIndex === 0)) {
         const d = Math.hypot(dx, dy, b.alt - a.alt);
         if (d < min) {
           min = d;
@@ -1857,7 +1932,7 @@ function buildTrafficBox() {
   if (!others.length) return;
   $("trafficList").innerHTML = others
     .map(
-      (a, k) => `<div class="tr-row" data-k="${k}" style="--lzc:${a.leg.color}">
+      (a, k) => `<div class="tr-row" data-k="${k}" data-f="${sim.fleet.indexOf(a)}" title="Klicken: Anflug dieser Maschine ansehen" style="--lzc:${a.leg.color}">
         <b>${escapeHtml(a.leg.cs || a.leg.name)}</b><span class="tr-type">${escapeHtml(a.obj.def.name.split(" ")[0])} → ${escapeHtml(a.leg.name)}</span>
         <span class="tr-live">—</span>
         <span class="tr-min ${sepClass(Math.min(a.sep.min, a.sep.lzMin))}">min ${fmtDist(a.sep.min)} · ${geo.fmtTime(a.sep.tMin)}${a.sep.lzMin < SEP_AMBER ? ` · an LZ ${fmtDist(a.sep.lzMin)}` : ""}</span>
@@ -1876,7 +1951,7 @@ function updateTrafficBox() {
     const el = rows[k]?.querySelector(".tr-live");
     if (!el) return;
     const b = a.lastSt;
-    if (!b || sim.t > a.traj.total) {
+    if (!b || sim.t > a.tEnd) {
       el.textContent = "außer Sicht";
       return;
     }
@@ -1911,7 +1986,8 @@ function waitForTiles(maxMs, carto, expected) {
       // Sobald das Gelände am Startpunkt stimmt, nach spätestens 4 s losfliegen –
       // entfernte Kacheln laden während des Vorlaufs zum IP nach.
       const t = performance.now() - t0;
-      calm = near && (loaded || t > 4000) ? calm + 1 : 0;
+      // Google 3D: länger auf die Kacheln warten (sonst stehen grobe Vorstufen im Bild)
+      calm = near && (loaded || t > (globe.show ? 4000 : 10000)) ? calm + 1 : 0;
       if (calm > 8 || t > maxMs) resolve();
       else requestAnimationFrame(check);
     };
@@ -2147,9 +2223,13 @@ function updateCamera(st, mats) {
     const p = geo.direct(p0.lat, p0.lon, m.courseTrue - 90, 45);
     sim.lzEyeCarto = Cesium.Cartographic.fromDegrees(p.lon, p.lat);
     let gh = globe.show ? globe.getHeight(sim.lzEyeCarto) : sim.lzEyeH;
-    if (!isFinite(gh)) gh = sim.ownAc.gTGT;
+    if (!isFinite(gh)) gh = sim.focusAc.gTGT;
     camPos = Cesium.Cartesian3.fromDegrees(p.lon, p.lat, gh + 1.8);
-    target = Cesium.Matrix4.multiplyByPoint(enu, new Cesium.Cartesian3(0, 0, 3), new Cesium.Cartesian3());
+    target =
+      sim.t > sim.focusAc.tEnd
+        ? // Maschine ist weg: Blick auf die Landezone
+          Cesium.Cartesian3.fromDegrees(m.tgt.lon, m.tgt.lat, sim.focusAc.gTGT + 2)
+        : Cesium.Matrix4.multiplyByPoint(enu, new Cesium.Cartesian3(0, 0, 3), new Cesium.Cartesian3());
   }
   // Kamera nicht unter die Oberfläche
   const cc = Cesium.Cartographic.fromCartesian(camPos);
@@ -2158,10 +2238,21 @@ function updateCamera(st, mats) {
     cc.height = gh + 2;
     camPos = Cesium.Cartographic.toCartesian(cc);
   }
-  const direction = Cesium.Cartesian3.normalize(
+  let direction = Cesium.Cartesian3.normalize(
     Cesium.Cartesian3.subtract(target, camPos, new Cesium.Cartesian3()),
     new Cesium.Cartesian3(),
   );
+  // weiche Kamerafahrt (z. B. zurück zur Landezone, wenn die Maschine ausgeblendet wird)
+  const tr = sim.camFrom;
+  if (tr) {
+    const k = clamp((performance.now() - tr.t0) / CAM_TRANS_MS, 0, 1);
+    const e = k * k * (3 - 2 * k);
+    if (k >= 1) sim.camFrom = null;
+    else {
+      camPos = Cesium.Cartesian3.lerp(tr.pos, camPos, e, new Cesium.Cartesian3());
+      direction = Cesium.Cartesian3.normalize(Cesium.Cartesian3.lerp(tr.dir, direction, e, new Cesium.Cartesian3()), direction);
+    }
+  }
   const upW = Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(camPos, new Cesium.Cartesian3());
   const right = Cesium.Cartesian3.normalize(
     Cesium.Cartesian3.cross(direction, upW, new Cesium.Cartesian3()),
@@ -2199,7 +2290,7 @@ scene.preUpdate.addEventListener(() => {
   let ownMats = null;
   for (const ac of sim.fleet) {
     // nach Ende des eigenen Abflugs verschwindet ein Luftfahrzeug (außer dem eigenen)
-    const active = ac.own || sim.t <= ac.traj.total + 0.01;
+    const active = sim.t <= ac.tEnd + 0.01;
     const st = ac.traj.sample(Math.min(sim.t, ac.traj.total), ac.gTGT);
     // Sicherheitsnetz: liegt das gerenderte Gelände (z. B. noch grobe Kachel) über der
     // geplanten Flughöhe, wird die Darstellung sanft angehoben statt „unter die Erde“ zu fliegen.
@@ -2212,16 +2303,17 @@ scene.preUpdate.addEventListener(() => {
     if (ac.lift > 0.05) st.alt += ac.lift;
     ac.lastSt = st;
     const mats = updateHeliMatrices(ac.obj, st, sim.t);
-    const visible = active && !capturing && !(ac.own && inCockpit);
+    const visible = active && !capturing && !(ac === sim.focusAc && inCockpit);
     ac.obj.models.forEach((x) => (x.show = visible));
     ac.label.show = visible && cfg.labels;
     if (ac.label.show) {
       Cesium.Matrix4.multiplyByPoint(mats.body, new Cesium.Cartesian3(0, 0, ac.hubZ + 1.5), labelPos);
       ac.label.position = labelPos;
     }
-    if (ac.own) ownMats = mats;
+    if (ac === sim.focusAc) ownMats = mats;
   }
-  const st = sim.ownAc.lastSt;
+  checkFocusEnd();
+  const st = sim.focusAc.lastSt;
   sim.lastSt = st;
   updateCamera(st, ownMats);
 
@@ -2296,7 +2388,7 @@ scene.postRender.addEventListener(() => {
     hud.clear();
     return;
   }
-  const gT = sim.ownAc.gTGT;
+  const gT = sim.focusAc.gTGT;
   const tgtW = Cesium.Cartesian3.fromDegrees(m.tgt.lon, m.tgt.lat, gT + 1);
   const ipW = Cesium.Cartesian3.fromDegrees(m.ip.lon, m.ip.lat, st.groundRef);
   const fut = tr.sample(Math.min(sim.t + 2.5, tr.total), gT);
@@ -2517,6 +2609,15 @@ function resetLook() {
   updateTube();
 }
 
+$("focusSel").addEventListener("change", (e) => {
+  setFocus(sim.fleet?.[+e.target.value]);
+  e.target.blur();
+});
+$("trafficList").addEventListener("click", (e) => {
+  const r = e.target.closest(".tr-row");
+  if (r && sim.fleet) setFocus(sim.fleet[+r.dataset.f]);
+});
+
 window.addEventListener("keydown", (e) => {
   if (e.target.closest && e.target.closest("input, select, textarea, dialog")) return;
   const k = e.key;
@@ -2541,7 +2642,10 @@ window.addEventListener("keydown", (e) => {
     $("labelsShow").checked = cfg.labels;
     saveCfg();
   }
-  else if (k === "+" || k === "=") setSpeed(sim.speedIdx + 1);
+  else if (k === "Tab" && sim.traj && sim.fleet?.length > 1) {
+    e.preventDefault();
+    cycleFocus(e.shiftKey ? -1 : 1);
+  } else if (k === "+" || k === "=") setSpeed(sim.speedIdx + 1);
   else if (k === "-") setSpeed(sim.speedIdx - 1);
   else if (k === "Home") {
     sim.t = 0;
@@ -3049,6 +3153,7 @@ $("plMapDlg").addEventListener("change", async (e) => {
   $("plateStatus").textContent = "Karte wird geladen …";
   const res = await renderPlate($("plateCanvas"), lastPlate, (t) => ($("plateStatus").textContent = t));
   if (res.cancelled) return;
+  lastVector = res.vector;
   $("plateStatus").textContent = [res.tilesOk ? "" : "⚠ Kartenkacheln nicht erreichbar", plateDiag(res)]
     .filter(Boolean)
     .join(" · ");
@@ -3064,6 +3169,20 @@ $("platePng").addEventListener("click", () => {
   document.body.appendChild(a);
   a.click();
   a.remove();
+});
+$("platePptx").addEventListener("click", async () => {
+  if (!lastVector) return;
+  const b = $("platePptx");
+  b.disabled = true;
+  try {
+    const { exportPlatePptx } = await import("./pptx.js?v=27");
+    await exportPlatePptx(lastVector, plateName);
+  } catch (e) {
+    console.error(e);
+    toast("PowerPoint-Export fehlgeschlagen: " + (e.message || e), true, 7000);
+  } finally {
+    b.disabled = false;
+  }
 });
 $("platePrint").addEventListener("click", () => {
   const url = plateDataUrl();

@@ -26,7 +26,7 @@
       rel="stylesheet"
     />
     <link href="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
-    <link href="css/style.css?v=26" rel="stylesheet" />
+    <link href="css/style.css?v=27" rel="stylesheet" />
     <script src="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Cesium.js"></script>
   </head>
   <body>
@@ -53,7 +53,7 @@
         </div>
         <div>
           <h1>IP <span>→</span> TGT</h1>
-          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v26</button></p>
+          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v27</button></p>
         </div>
         <button id="tutBtn" class="icon-btn" title="Tutorial / Anleitung (?)" aria-label="Tutorial öffnen">?</button>
         <button id="panelClose" class="icon-btn" title="Panel einklappen (P)">⟨</button>
@@ -196,6 +196,7 @@
               <option value="aerial">Luftbild (automatisch)</option>
               <option value="esri">Luftbild Esri</option>
               <option value="bing">Luftbild Bing (Cesium ion)</option>
+              <option value="google">Luftbild Google</option>
               <option value="globe">Luftbild aus 3D-Globus (Aufnahme)</option>
               <option value="topo">Topografisch (OpenTopoMap)</option>
               <option value="osm">OpenStreetMap</option>
@@ -383,6 +384,9 @@
         </div>
       </div>
       <div class="ctl-group">
+        <label id="focusWrap" class="focus-wrap" hidden title="Anflug welcher Maschine ansehen (Tab / Umschalt+Tab)"
+          ><span aria-hidden="true">◎</span><select id="focusSel" aria-label="Maschine ansehen"></select
+        ></label>
         <div class="seg" id="viewSel">
           <button data-v="cockpit" class="on" title="Cockpit (1)">Cockpit</button>
           <button data-v="chase" title="Außenansicht (2)">Außen</button>
@@ -495,6 +499,7 @@
           <option value="aerial">Luftbild (auto)</option>
           <option value="esri">Luftbild Esri</option>
           <option value="bing">Luftbild Bing</option>
+          <option value="google">Luftbild Google</option>
           <option value="globe">Luftbild 3D-Globus</option>
           <option value="topo">Topo</option>
           <option value="osm">OSM</option>
@@ -502,6 +507,7 @@
         <span class="muted small" id="plateStatus"></span>
         <span class="spacer"></span>
         <button id="platePng" class="icon-btn" title="Als PNG speichern">⬇ PNG</button>
+        <button id="platePptx" class="icon-btn" title="Als PowerPoint speichern – alle Linien, Symbole und Beschriftungen bleiben bearbeitbar">⬇ PowerPoint</button>
         <button id="platePrint" class="icon-btn" title="Drucken / als PDF speichern">🖨 Drucken / PDF</button>
         <button id="plateClose" class="icon-btn" title="Schließen">✕</button>
       </div>
@@ -557,6 +563,6 @@
       </div>
     </dialog>
 
-    <script type="module" src="js/app.js?v=26"></script>
+    <script type="module" src="js/app.js?v=27"></script>
   </body>
 </html>

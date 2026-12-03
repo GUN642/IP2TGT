@@ -1,7 +1,7 @@
 // 2D-Kartenauswahl für TGT und IP (Leaflet): Klicken, Marker ziehen, Ortssuche, eigene GPS-Position.
 
-import * as geo from "./geo.js?v=26";
-import { bingTile, esriTile } from "./imagery.js?v=26";
+import * as geo from "./geo.js?v=27";
+import { bingTile, esriTile, googleTile, esriImgTile } from "./imagery.js?v=27";
 
 const LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/";
 const $ = (id) => document.getElementById(id);
@@ -136,13 +136,16 @@ function initMap() {
   const opts = { maxZoom: 20, maxNativeZoom: 19 };
   const aerial = new ChainLayer({
     ...opts,
-    sources: [esriTile, bingTile],
-    attribution: "Esri, Maxar, Earthstar Geographics / © Microsoft Bing Maps",
+    // Esri per fetch -> Google -> Bing -> Esri als normales Bild (falls CORS blockiert ist)
+    sources: [esriTile, googleTile, bingTile, esriImgTile],
+    attribution: "Esri, Maxar, Earthstar Geographics / Google / © Microsoft Bing Maps",
   });
+  const google = new ChainLayer({ ...opts, maxNativeZoom: 20, sources: [googleTile], attribution: "Google" });
   const bing = new ChainLayer({ ...opts, sources: [bingTile], attribution: "© Microsoft Bing Maps (über Cesium ion)" });
   const bases = {
     Luftbild: L.layerGroup([aerial, labels]),
     "Luftbild (Esri)": L.layerGroup([esri, labels]),
+    "Luftbild (Google)": google,
     "Luftbild (Bing)": L.layerGroup([bing, labels]),
     Topografisch: topo,
     OpenStreetMap: osm,

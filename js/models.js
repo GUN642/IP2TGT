@@ -1,4 +1,4 @@
-// Prozedurale Low-Poly-Hubschraubermodelle (CH-53G / CH-47F / H145M LUH SOF) als GLB im Speicher.
+// Prozedurale Low-Poly-Hubschraubermodelle (CH-53 / CH-47F / H145M LUH SOF) als GLB im Speicher.
 // Lokales Koordinatensystem: x = vorne, y = links, z = oben; Ursprung = Bodenkontakt (Fahrwerk), Rumpfmitte.
 
 // ---------------------------------------------------------------------------
@@ -358,7 +358,7 @@ function wheel(mesh, x, y, r, w) {
 }
 
 // ---------------------------------------------------------------------------
-// CH-53G
+// CH-53
 // ---------------------------------------------------------------------------
 
 function buildCH53() {
@@ -491,7 +491,7 @@ function buildCH53() {
   disc(tailDisc, "xz", r, C.disc, 32);
 
   return {
-    name: "CH-53G",
+    name: "CH-53",
     body: toGlb([{ mesh: body }]),
     rotors: [
       // Hub-Position, Rotationsachse (lokal), Drehsinn (+1 = gegen Uhrzeigersinn von oben/links)

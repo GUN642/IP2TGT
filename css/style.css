@@ -1820,3 +1820,37 @@ dialog.cl-dlg[open] {
 .leaflet-tooltip.map-other::before {
   display: none;
 }
+
+/* ---------- Fokus: Maschine wählen ---------- */
+.focus-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 0 10px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  color: var(--muted);
+  font-size: 14px;
+}
+.focus-wrap[hidden] {
+  display: none;
+}
+#focusSel {
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  font: 700 12.5px "JetBrains Mono", monospace;
+  padding: 6px 4px;
+  max-width: 250px;
+}
+#focusSel option {
+  background: #11161c;
+}
+.tr-row {
+  cursor: pointer;
+}
+.tr-row.focus {
+  background: rgba(255, 255, 255, 0.07);
+  border-radius: 0 6px 6px 0;
+}

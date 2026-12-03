@@ -3,6 +3,23 @@
 
 export const CHANGELOG = [
   {
+    version: 27,
+    date: "2026-12-03",
+    title: "TAP als PowerPoint · Symbole · Maschinen wechseln",
+    items: [
+      "<b>Approach Plate als PowerPoint</b> (⬇ PowerPoint): Kopfzeile als Tabelle, Karten als Bilder, alle Linien, Kreise, Beschriftungen und Symbole als einzelne, bearbeitbare Objekte.",
+      "<b>Hubschraubersymbole maßstabsgetreu</b> im LZ-Detail der Plate (Draufsicht in Landerichtung, Chalk-Markierung nach Reihenfolge am IP): CH-53, CH-47 und LUH (H145M); auch die anderen LZs im Ausschnitt.",
+      "Leitungen, Masten und Hindernisse sind auf der Plate jetzt rot eingezeichnet (Hindernisse mit Höhe in ft).",
+      "Mehrere Hubschrauber: alle Rümpfe werden wieder korrekt dargestellt (vorher waren bei den anderen nur die Rotoren zu sehen).",
+      "Während des Anflugs zu jeder Maschine wechseln: Auswahl ◎ in der Steuerleiste, Tab-Taste oder Klick in die Verkehrsbox.",
+      "Hubschrauber werden 10 s nach dem Abheben ausgeblendet; die Kamera fährt dann zur Landezone.",
+      "Neue LZs bekommen standardmäßig 3 s Abstand am IP. Der Anflug in Reihe bis zum IP zählt nicht mehr als Konflikt.",
+      "Musterbezeichnung „CH-53“ statt „CH-53G“.",
+      "Kartenauswahl: Luftbild robuster (Esri → Google → Bing → Esri als Bild) und neue Auswahl „Luftbild (Google)“; auch für die Plate.",
+      "Google 3D: Kacheln werden auch bei schneller Kamerabewegung vollständig nachgeladen, mehr Zwischenspeicher, längeres Warten vor dem Start.",
+    ],
+  },
+  {
     version: 26,
     date: "2026-12-03",
     title: "Mehrere LZs · Deconfliction · Offline-Gebiet",

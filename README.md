@@ -18,8 +18,8 @@ Web-App (reines HTML/JS, kein Build-Schritt) zur Simulation des Anflugs vom **In
   - GPS-Knopf (◎) neben den Feldern übernimmt den aktuellen Standort direkt (Browser-Freigabe nötig, nur über HTTPS – auf GitHub Pages gegeben).
   - MGRS: `32U NB 20005 62607`, `32UNB2000562607`, auch kurz `NB 2000 6260` (Zone wird vom TGT übernommen)
   - Lat/Lon: `51.1146, 9.2858` · `51,1146 9,2858` · `N51 06.876 E009 17.148` · `51°06'52.6"N 9°17'08.9"E` · `N5106.88 E00917.15` (auch `O` für Ost)
-- **Mehrere Landezonen über einen gemeinsamen IP:** „＋ Weitere LZ / Luftfahrzeug“ legt beliebig viele LZs an. Je LZ: Name, Koordinate, **Muster** (CH-53G, CH-47F, H145M), **Callsign**, **IP-Zeit** (+m:ss relativ zum ersten Luftfahrzeug), **Bodenzeit** und **Abflugkurs** (°M, leer = wie Anflug). „★ Eigene“ wählt das Luftfahrzeug, in dessen Cockpit man sitzt. Bis zum IP fliegen alle auf dem Kurs der ersten LZ (in Reihe, Abstand nach IP-Zeit), am IP drehen sie in einer Kurve mit Querlage auf ihren Endanflug.
-- **3D-Deconfliction:** Alle Luftfahrzeuge fliegen gleichzeitig – Anflug, Landung, Bodenzeit, Abheben mit Drehung auf den Abflugkurs, Beschleunigen und Abflug. Über jedem steht Callsign, Muster und Ziel-LZ (Taste `L`). Die Box **Verkehr** zeigt live Abstand, Uhrzeit-Position und Höhenunterschied der anderen; vor dem Start wird der geringste Abstand zum eigenen Luftfahrzeug und zur eigenen LZ berechnet (Meldung beim Start, ⚠ auf der Zeitleiste; gelb < 500 m, rot < 150 m).
+- **Mehrere Landezonen über einen gemeinsamen IP:** „＋ Weitere LZ / Luftfahrzeug“ legt beliebig viele LZs an. Je LZ: Name, Koordinate, **Muster** (CH-53, CH-47F, H145M), **Callsign**, **IP-Zeit** (+m:ss relativ zum ersten Luftfahrzeug), **Bodenzeit** und **Abflugkurs** (°M, leer = wie Anflug). „★ Eigene“ wählt das Luftfahrzeug, in dessen Cockpit man sitzt. Bis zum IP fliegen alle auf dem Kurs der ersten LZ (in Reihe, Abstand nach IP-Zeit), am IP drehen sie in einer Kurve mit Querlage auf ihren Endanflug.
+- **3D-Deconfliction:** Alle Luftfahrzeuge fliegen gleichzeitig – Anflug, Landung, Bodenzeit, Abheben mit Drehung auf den Abflugkurs, Beschleunigen und Abflug. Über jedem steht Callsign, Muster und Ziel-LZ (Taste `L`). Die Box **Verkehr** zeigt live Abstand, Uhrzeit-Position und Höhenunterschied der anderen; vor dem Start wird der geringste Abstand zum eigenen Luftfahrzeug und zur eigenen LZ berechnet (Meldung beim Start, ⚠ auf der Zeitleiste; gelb < 500 m, rot < 150 m; der gemeinsame Anflug in Reihe bis zum IP zählt nicht). Neue LZs bekommen standardmäßig **3 s Abstand am IP**. Mit der Auswahl ◎ in der Steuerleiste, `Tab` oder einem Klick in die Verkehrsbox wechselt man jederzeit zu einer anderen Maschine und sieht deren Anflug. Jede Maschine wird 10 s nach dem Abheben ausgeblendet; die Kamera fährt dann zur Landezone.
 - **Ohne IP:** Final Course (MAG oder TRUE) und Entfernung (NM oder km) eingeben – der IP wird berechnet.
 - **Missweisung** automatisch nach dem World Magnetic Model **WMM2025**; Kurse werden °M und °T angezeigt.
 - **Flugprofil** (Standard 80 kt GS, 100 ft AGL, frei einstellbar):
@@ -28,9 +28,9 @@ Web-App (reines HTML/JS, kein Build-Schritt) zur Simulation des Anflugs vom **In
   3. Kurz vor der LZ (Standard 0,5 NM): Verzögerung mit Flare, Sinkflug in den Hover über der LZ
   4. Hover (10 ft) und Aufsetzen bis zum Boden
 - **Hindernisse & Vegetation (OpenStreetMap, alle Datenquellen):** Freileitungen mit Masten und Leiterseilen (inkl. Durchhang), Sende-/Funkmasten, Türme, Schornsteine, Windkraftanlagen, Wald/Gehölz sowie Einzelbäume und Baumreihen als 3D-Objekte. Höhen stammen aus dem OSM-Tag `height`, sonst aus typischen Werten (Masten nach Spannungsebene, Waldhöhe einstellbar, Standard 22 m) – geschätzte Höhen sind im HUD mit `~` markiert. Hindernisse werden im Höhenprofil überflogen; das HUD warnt vor Leitungen und Hindernissen voraus (⚠, Λ-Symbol mit Höhe über Grund). Mit Google 3D Tiles sind Bäume/Bewuchs bereits fotorealistisch im Modell enthalten.
-- **Target Approach Plate** (Knopf „📄 Approach Plate erstellen“, bei mehreren LZs Auswahl der LZ im Panel oder im Plate-Fenster; die übrigen LZs vom selben IP werden gestrichelt eingezeichnet; SEQUENCE ohne Eintrag = Reihenfolge am IP): Kopfzeile CALLSIGN / SEQUENCE / ALTERNATE LZ / LZ / GRID / ELEV / REMARKS, links Strecke IP→TGT (Kurs oben) mit Distanzmarken, Kurs/Zeit und Abflugkurs, rechts LZ-Detail mit LZ-Kreis, An-/Abflug und automatischen Abstandsmaßen zu Gebäuden, Bäumen, Masten und Leitungen. Export als PNG oder Drucken/PDF (A4 quer).
+- **Target Approach Plate** (Knopf „📄 Approach Plate erstellen“, bei mehreren LZs Auswahl der LZ im Panel oder im Plate-Fenster; die übrigen LZs vom selben IP werden gestrichelt eingezeichnet; SEQUENCE ohne Eintrag = Reihenfolge am IP): Kopfzeile CALLSIGN / SEQUENCE / ALTERNATE LZ / LZ / GRID / ELEV / REMARKS, links Strecke IP→TGT (Kurs oben) mit Distanzmarken, Kurs/Zeit und Abflugkurs, rechts LZ-Detail mit LZ-Kreis, An-/Abflug und automatischen Abstandsmaßen zu Gebäuden, Bäumen, Masten und Leitungen. Leitungen, Masten und Einzelhindernisse sind rot eingezeichnet (Hindernisse mit Höhe in ft). Im LZ-Detail steht das **Hubschraubersymbol maßstabsgetreu** in Landerichtung (Draufsicht CH-53, CH-47, LUH/H145M; Chalk-Markierung nach Reihenfolge am IP: 1 Linie, 2 Kreuz, 3 Dreieck, 4 Quadrat, ab 5 Nummer), ebenso die anderen LZs im Ausschnitt. Export als **PowerPoint** (bearbeitbar: Tabelle, Kartenbilder, Linien, Kreise, Textfelder und Symbole als einzelne Objekte), PNG oder Drucken/PDF (A4 quer).
 - **Höhenprofil wählbar:** *Geländefolgend* (hält die Radarhöhe über Gelände/Hindernissen) oder *Konstant über LZ* (Höhe = LZ-Elevation + Anflughöhe, geradlinig gehalten bis zur Verzögerung; nur wo Gelände/Hindernisse höher sind, wird lokal auf die Anflughöhe über Grund angehoben – mit Hinweis).
-- **TAP-Kartenhintergrund:** Luftbild (automatisch: Bing über Cesium ion → Bildquelle des 3D-Globus → Esri → Senkrechtaufnahme aus dem 3D-Globus), gezielt *Luftbild Esri*, *Luftbild Bing* oder *Luftbild 3D-Globus*, Topografisch (OpenTopoMap) oder OpenStreetMap – auch direkt im Plate-Fenster umschaltbar. Die Statuszeile im Plate-Fenster zeigt, wie viele Kacheln je Quelle geladen wurden (hilfreich in Netzen mit Filtern/Proxys).
+- **TAP-Kartenhintergrund:** Luftbild (automatisch: Esri → Bing über Cesium ion → Google → Bildquelle des 3D-Globus → Senkrechtaufnahme aus dem 3D-Globus), gezielt *Luftbild Esri*, *Luftbild Bing*, *Luftbild Google* (eigener Google-Key oder Google Maps 2D über Cesium ion) oder *Luftbild 3D-Globus*, Topografisch (OpenTopoMap) oder OpenStreetMap – auch direkt im Plate-Fenster umschaltbar. Die Statuszeile im Plate-Fenster zeigt, wie viele Kacheln je Quelle geladen wurden (hilfreich in Netzen mit Filtern/Proxys).
 - **Anflugzeit · Sonne & Mond:** Datum und Uhrzeit (Ortszeit oder Zulu) für den IP-Überflug oder die Landung eingeben („⟳ Jetzt“ übernimmt die aktuelle Zeit). Daraus werden Sonnen- und Mondstand an der LZ berechnet (nach Meeus, topozentrisch mit Mondparallaxe und Refraktion, Genauigkeit ~0,05°):
   - Sonne: Azimut (°T/°M), Höhe, Richtung relativ zum Anflugkurs
   - Mond: Azimut, Höhe, Richtung, **Beleuchtung in %** und Phase (zu-/abnehmend), scheinbare **Größe** (Bogenminuten, % vom Mittel), **Helligkeit** (mag, % vom Vollmond)
@@ -41,7 +41,7 @@ Web-App (reines HTML/JS, kein Build-Schritt) zur Simulation des Anflugs vom **In
   - **NVG-Auto-Gain (Nacht):** Kommt der Mond ins 40°-Sichtfeld der Brille, regelt die Helligkeitsautomatik auf den hellen Mond herunter – die Außensicht wird stark abgedunkelt, um den Mond entsteht ein Halo; Stärke abhängig von Beleuchtung und Höhe des Mondes; HUD-Warnung `NVG GAIN ↓`. Wenig Restlicht (LLL) macht das NVG-Bild verrauschter und kontrastärmer, Tageslicht/helle Dämmerung übersteuert es.
   - HUD: Sonne/Mond-Symbole (mit Phase und Höhe) auf dem Kursband; Telemetrie mit Uhrzeit, Sonne und Mond. Beim Start wird bei Nacht automatisch NVG gewählt.
   - Die Approach Plate enthält Uhrzeit, Sonne, Mond und Lichtlevel (mit Warnzeile bei Sonne/Mond von vorne); der Missions-Link enthält die Zeit.
-- **Hubschrauber:** CH-53G (6-Blatt-Hauptrotor, Heckrotor), CH-47F (Tandemrotor) oder H145M LUH SOF (4-Blatt-Hauptrotor, Fenestron, Kufen, Rettungswinde, EO/IR-Sensor, Außenlastträger), mit drehenden Rotoren und eigenem Cockpitrahmen.
+- **Hubschrauber:** CH-53 (6-Blatt-Hauptrotor, Heckrotor), CH-47F (Tandemrotor) oder H145M LUH SOF (4-Blatt-Hauptrotor, Fenestron, Kufen, Rettungswinde, EO/IR-Sensor, Außenlastträger), mit drehenden Rotoren und eigenem Cockpitrahmen.
 - **Ansichten:** Cockpit (rechter Pilotensitz, Umsehen mit der Maus – ohne Cockpitrahmen für freie Sicht nach vorn und unten, der Rahmen lässt sich unter *Daten & Darstellung* einschalten), Außen (Orbit), Beobachter an der LZ, freie Kamera.
 - **HUD** mit Kursband, Kurs-Bug zum TGT, GS, Radarhöhe, MSL-Höhe, Steig-/Sinkrate, Horizont/Nicklage, Flugbahnvektor, LZ- und IP-Markern, Distanz und ETE.
 - **Tag / NVG:** grünes Phosphorbild mit Rauschen, Halo-Effekt, „NIR-heller“ Vegetation, optional 40°-Röhrensichtfeld.
@@ -81,6 +81,7 @@ OSM-Abfragen (Overpass) laufen parallel, fragen bei langsamer Antwort nach 8 s z
 | `S` | Screenshot |
 | `?` | Tutorial |
 | `L` | Callsigns über Luftfahrzeugen ein/aus |
+| `Tab` / `Umschalt+Tab` | Zur nächsten / vorherigen Maschine wechseln (Kamera, HUD, Telemetrie) |
 | `V` | Video-Aufnahme starten/stoppen |
 
 ## Hosting auf GitHub Pages
@@ -102,15 +103,17 @@ js/flight.js        Flugweg mit Kurve am IP, Höhenprofil (Geländefolge), Traje
 js/terrain.js       Cesium-TerrainProvider für AWS Terrarium-Kacheln + Höhen-Sampler
 js/buildings.js     OSM-Gebäude via Overpass (Extrusion, Hindernishöhen)
 js/obstacles.js     Leitungen, Masten, Windräder, Wald/Bäume (OSM), Hindernisprofil & HUD-Warnungen
-js/plate.js         Target Approach Plate (Canvas, PNG/PDF-Export)
+js/plate.js         Target Approach Plate (Canvas, PNG/PDF-Export, Vektor-Aufzeichnung)
+js/pptx.js          TAP-Export als bearbeitbare PowerPoint-Datei (PptxGenJS)
+js/symbols.js       Hubschraubersymbole für die TAP (img/sym/, erzeugt mit tools/make_symbols.py)
 js/capture.js       Screenshot und Videoaufnahme (Szene + Cockpit + HUD)
 js/tutorial.js      Bebildertes Tutorial (Bilder in img/tutorial/)
 js/areacache.js     Planungsgebiet offline speichern (OSM + Kacheln)
 js/changelog.js     Changelog-Daten und „Neu in dieser Version“-Popup (CHANGELOG.md parallel pflegen)
-js/imagery.js       Luftbild-Helfer (Esri per fetch, Bing über ion, Leerkachel-Erkennung)
+js/imagery.js       Luftbild-Helfer (Esri per fetch, Google 2D und Bing über ion, Leerkachel-Erkennung)
 manifest.webmanifest, sw.js, icons/   Installierbare Web-App (PWA)
 js/mappicker.js     2D-Kartenauswahl (Leaflet), Ortssuche (Nominatim), GPS-Position
-js/models.js        Prozedurale 3D-Modelle CH-53G / CH-47F / H145M (GLB im Speicher)
+js/models.js        Prozedurale 3D-Modelle CH-53 / CH-47F / H145M (GLB im Speicher)
 js/hud.js           HUD-Symbologie
 js/cockpit.js       Cockpit-Rahmen (SVG)
 js/nvg.js           NVG-Post-Processing (inkl. Auto-Gain, Mond-Halo) und Sonnenblendung

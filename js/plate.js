@@ -1,8 +1,9 @@
 // Target Approach Plate: Kopfzeile, links Strecke IP -> TGT (Kurs oben), rechts LZ-Detail
 // mit LZ-Kreis, An-/Abflug und Abstandsmaßen zu Hindernissen. Zeichnung auf Canvas.
 
-import * as geo from "./geo.js?v=26";
-import { isBlankImage } from "./imagery.js?v=26";
+import * as geo from "./geo.js?v=27";
+import { isBlankImage } from "./imagery.js?v=27";
+import { SYMBOLS } from "./symbols.js?v=27";
 
 const DEG = Math.PI / 180;
 const R_EARTH = 6371008.8;
@@ -10,6 +11,206 @@ const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery
 
 export const PLATE_W = 2000;
 export const PLATE_H = 1400;
+const RED = "#e00000";
+
+// ---------------------------------------------------------------------------
+// Vektor-Aufzeichnung: jedes Element wird zusätzlich als Objekt festgehalten, damit die Plate
+// als bearbeitbare PowerPoint-Datei (Formen, Textfelder, Tabelle) exportiert werden kann.
+// ---------------------------------------------------------------------------
+
+let V = null; // Liste der aufgezeichneten Elemente (Plate-Pixel)
+let clipR = null; // aktueller Panel-Ausschnitt (Linien werden darauf beschnitten)
+const rec = (o) => V && V.push(o);
+
+/** Strecke a-b auf Rechteck r beschneiden (Liang-Barsky); null = außerhalb */
+function clipSeg(a, b, r) {
+  if (!r) return [a, b];
+  let t0 = 0,
+    t1 = 1;
+  const dx = b.x - a.x,
+    dy = b.y - a.y;
+  const P = [-dx, dx, -dy, dy],
+    Q = [a.x - r.x, r.x + r.w - a.x, a.y - r.y, r.y + r.h - a.y];
+  for (let i = 0; i < 4; i++) {
+    if (P[i] === 0) {
+      if (Q[i] < 0) return null;
+    } else {
+      const t = Q[i] / P[i];
+      if (P[i] < 0) t0 = Math.max(t0, t);
+      else t1 = Math.min(t1, t);
+    }
+  }
+  if (t0 > t1) return null;
+  return [
+    { x: a.x + t0 * dx, y: a.y + t0 * dy },
+    { x: a.x + t1 * dx, y: a.y + t1 * dy },
+  ];
+}
+function recLine(a, b, color, width, o = {}) {
+  const c = clipSeg(a, b, o.noClip ? null : clipR);
+  if (!c) return;
+  rec({ t: "line", a: c[0], b: c[1], color, width, dash: o.dash || null, head: !!o.head && Math.hypot(c[1].x - b.x, c[1].y - b.y) < 0.5, tail: !!o.tail && Math.hypot(c[0].x - a.x, c[0].y - a.y) < 0.5 });
+}
+
+/** Kreis zeichnen + aufzeichnen */
+function circle(ctx, c, r, o = {}) {
+  ctx.save();
+  if (o.dash) ctx.setLineDash(o.dash);
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+  if (o.fill) {
+    ctx.fillStyle = o.fill;
+    ctx.fill();
+  }
+  if (o.stroke) {
+    ctx.strokeStyle = o.stroke;
+    ctx.lineWidth = o.width || 2;
+    ctx.stroke();
+  }
+  ctx.restore();
+  rec({ t: "ellipse", x: c.x - r, y: c.y - r, w: 2 * r, h: 2 * r, stroke: o.stroke || null, fill: o.fill || null, width: o.width || 2, dash: o.dash || null });
+}
+
+/** freier Text (ohne Kasten) zeichnen + aufzeichnen */
+function text(ctx, s, x, y, o = {}) {
+  ctx.save();
+  ctx.font = FONT(o.size || 16, o.weight || 700);
+  ctx.fillStyle = o.color || "#000";
+  ctx.textAlign = o.align || "left";
+  ctx.textBaseline = o.baseline || "middle";
+  if (o.shadow) {
+    ctx.shadowColor = "rgba(0,0,0,0.8)";
+    ctx.shadowBlur = 3;
+  }
+  ctx.fillText(s, x, y);
+  const w = ctx.measureText(s).width;
+  ctx.restore();
+  const fs = o.size || 16;
+  const bx = o.align === "right" ? x - w : o.align === "center" ? x - w / 2 : x;
+  const by = o.baseline === "bottom" ? y - fs * 1.2 : y - fs * 0.6;
+  rec({ t: "text", x: bx - 2, y: by, w: w + 4, h: fs * 1.2, s, size: fs, color: o.color || "#000", align: o.align || "left", bold: (o.weight || 700) >= 600 });
+}
+
+/** Panel-Hintergrund (Karte ohne Beschriftung) als Bild festhalten */
+function recPanelImage(ctx, r) {
+  if (!V) return;
+  try {
+    const c = document.createElement("canvas");
+    c.width = Math.round(r.w);
+    c.height = Math.round(r.h);
+    c.getContext("2d").drawImage(ctx.canvas, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+    rec({ t: "img", data: c.toDataURL("image/jpeg", 0.88), x: r.x, y: r.y, w: r.w, h: r.h });
+  } catch {
+    // Luftbild-Server ohne CORS: Hintergrund nicht exportierbar
+    rec({ t: "rect", x: r.x, y: r.y, w: r.w, h: r.h, fill: "#6b705c" });
+  }
+}
+
+// Hubschraubersymbole (Draufsicht, maßstabsgetreu)
+const symCache = new Map();
+function loadSymbol(type, chalk) {
+  const set = SYMBOLS[type] || SYMBOLS.CH53;
+  const def = set[String(chalk)] || set["0"];
+  if (!symCache.has(def.src))
+    symCache.set(
+      def.src,
+      new Promise((res) => {
+        const im = new Image();
+        im.onload = () => res(im);
+        im.onerror = () => res(null);
+        im.src = def.src;
+      }),
+    );
+  return symCache.get(def.src).then((im) => (im ? { im, def, chalk } : null));
+}
+
+/**
+ * Symbol mit Rotormitte auf p zeichnen; rotDeg = Drehung auf der Plate (0 = Nase oben),
+ * mpp = Meter pro Plate-Pixel. Bei Chalk > 4 Nummer daneben.
+ */
+function drawSymbol(ctx, sym, p, rotDeg, mpp) {
+  const { im, def, chalk } = sym;
+  const k = def.mpp / mpp; // Plate-Pixel je Bildpixel
+  const w = def.w * k,
+    h = def.h * k;
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(rotDeg * DEG);
+  ctx.drawImage(im, -def.cx * k, -def.cy * k, w, h);
+  ctx.restore();
+  // Bildmitte für den Export (PowerPoint dreht um die Bildmitte)
+  const ox = (def.w / 2 - def.cx) * k,
+    oy = (def.h / 2 - def.cy) * k;
+  const ca = Math.cos(rotDeg * DEG),
+    sa = Math.sin(rotDeg * DEG);
+  const mx = p.x + ox * ca - oy * sa,
+    my = p.y + ox * sa + oy * ca;
+  rec({ t: "img", src: def.src, x: mx - w / 2, y: my - h / 2, w, h, rot: rotDeg, name: `Symbol Chalk ${chalk}` });
+  if (chalk > 4)
+    labelBox(ctx, String(chalk), p.x + Math.max(w, h) * 0.42, p.y - Math.max(w, h) * 0.42, { anchor: "center", size: 18 });
+}
+
+/** Leitungen (rot) und Einzelhindernisse (rotes Hindernissymbol) im Ausschnitt rect */
+function drawObstacles(ctx, proj, r, P, detail) {
+  const ob = P.obstacles || {};
+  const inR = (q, m = 0) => q.x > r.x - m && q.x < r.x + r.w + m && q.y > r.y - m && q.y < r.y + r.h + m;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(r.x, r.y, r.w, r.h);
+  ctx.clip();
+  for (const sp of ob.spans || []) {
+    const a = proj(sp.a.lat, sp.a.lon),
+      b = proj(sp.b.lat, sp.b.lon);
+    if (!clipSeg(a, b, r)) continue;
+    ctx.strokeStyle = "rgba(0,0,0,0.55)";
+    ctx.lineWidth = detail ? 6 : 5;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = detail ? 3.5 : 3;
+    ctx.stroke();
+    recLine(a, b, RED, detail ? 3.5 : 3);
+  }
+  ctx.restore();
+  // Masten der Leitungen: kleine rote Punkte
+  for (const t of ob.towers || []) {
+    const q = proj(t.lat, t.lon);
+    if (inR(q)) circle(ctx, q, detail ? 6 : 4.5, { fill: RED, stroke: "#000", width: 1.2 });
+  }
+  // Einzelhindernisse (Mast, Windrad, Schornstein …): Luftfahrt-Hindernissymbol + Höhe
+  for (const t of ob.points || []) {
+    const q = proj(t.lat, t.lon);
+    if (!inR(q)) continue;
+    const sz = detail ? 15 : 12;
+    const pts = [
+      { x: q.x - sz * 0.7, y: q.y + sz * 0.55 },
+      { x: q.x, y: q.y - sz },
+      { x: q.x + sz * 0.7, y: q.y + sz * 0.55 },
+    ];
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (const [col, wd] of [
+      ["#000", 6],
+      [RED, 3.5],
+    ]) {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = wd;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      ctx.lineTo(pts[1].x, pts[1].y);
+      ctx.lineTo(pts[2].x, pts[2].y);
+      ctx.stroke();
+    }
+    ctx.restore();
+    recLine(pts[0], pts[1], RED, 3.5);
+    recLine(pts[1], pts[2], RED, 3.5);
+    circle(ctx, { x: q.x, y: q.y + sz * 0.2 }, 3, { fill: RED });
+    labelBox(ctx, `${t.est ? "~" : ""}${Math.round(t.h / geo.FT)} ft`, q.x + sz + 4, q.y, { bg: RED, fg: "#fff", size: detail ? 16 : 14 });
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Kacheln
@@ -123,7 +324,7 @@ async function drawMap(ctx, rect, center, courseDeg, mpp, tiles) {
           const viaSource = (im) => (im || !tiles.source ? im : tiles.source(xx, ty, z, d, src));
           const esriImg = (im) => im || esriTile(url, d, "img");
           if (src === "esri") load = esriTile(url, d, "fetch").then(esriImg);
-          else if (src === "bing") load = viaSource(null);
+          else if (src === "bing" || src === "google") load = viaSource(null);
           else load = esriTile(url, d, "fetch").then(viaSource).then(esriImg);
         }
         jobs.push(
@@ -221,6 +422,7 @@ function labelBox(ctx, text, x, y, opt = {}) {
   } else by -= h / 2;
   for (let i = 0; i < 12 && overlaps({ x: bx, y: by, w, h }); i++) by += h * 0.55;
   placed.push({ x: bx, y: by, w, h });
+  rec({ t: "box", x: bx, y: by, w, h, lines, size: fs, bg: opt.bg || "#ffff00", fg: opt.fg || "#000", border: opt.border || "#000" });
   ctx.save();
   ctx.shadowColor = "rgba(0,0,0,0.45)";
   ctx.shadowBlur = 4;
@@ -266,9 +468,21 @@ function line(ctx, a, b, color, width, head = false, tail = false) {
   const ang = Math.atan2(b.y - a.y, b.x - a.x);
   if (head) arrowHead(ctx, b.x, b.y, ang, width * 5, color);
   if (tail) arrowHead(ctx, a.x, a.y, ang + Math.PI, width * 5, color);
+  recLine(a, b, color, width, { head, tail });
 }
 
 function northIndicator(ctx, x, y, r, courseDeg) {
+  if (V) {
+    // für den Export als eigenes kleines Bild
+    const c = document.createElement("canvas");
+    c.width = c.height = Math.ceil(r * 2.5);
+    const g = c.getContext("2d");
+    drawNorth(g, c.width / 2, c.height / 2, r, courseDeg);
+    rec({ t: "img", data: c.toDataURL("image/png"), x: x - c.width / 2, y: y - c.height / 2, w: c.width, h: c.height, name: "Nordpfeil" });
+  }
+  drawNorth(ctx, x, y, r, courseDeg);
+}
+function drawNorth(ctx, x, y, r, courseDeg) {
   ctx.save();
   ctx.translate(x, y);
   ctx.fillStyle = "rgba(160,160,160,0.9)";
@@ -381,6 +595,8 @@ export async function renderPlate(canvas, P, onStatus = () => {}) {
 
 async function renderPlateInner(canvas, P, onStatus, alive) {
   placed = [];
+  V = [];
+  clipR = null;
   const basemap = P.basemap || "aerial";
   const aerial = basemap !== "topo" && basemap !== "osm";
   const tiles = {
@@ -391,7 +607,8 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
     maxZoom: basemap === "topo" ? 17 : Math.min(19, P.maxZoom || 19),
     ok: 0,
     fail: 0,
-    diag: { globe: { ok: 0, fail: 0 }, bing: { ok: 0, fail: 0 }, esri: { fetch: { ok: 0, fail: 0 }, img: { ok: 0, fail: 0 } }, errors: [] },
+    diag: { globe: { ok: 0, fail: 0 }, bing: { ok: 0, fail: 0 },
+      google: { ok: 0, fail: 0 }, esri: { fetch: { ok: 0, fail: 0 }, img: { ok: 0, fail: 0 } }, errors: [] },
   };
   canvas.width = PLATE_W;
   canvas.height = PLATE_H;
@@ -412,6 +629,7 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
   const k = PLATE_W / cols.reduce((a, c) => a + c[1], 0);
   const hh = 24,
     vh = 44;
+  rec({ t: "table", y: 0, hh, vh, cols: cols.map(([title, w0, val]) => ({ title, w: w0 * k, val: String(val ?? "") })) });
   let x = 0;
   for (const [title, w0, val] of cols) {
     const w = w0 * k;
@@ -452,6 +670,9 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
   const mppL = L / (left.h * 0.8);
   const mid = geo.direct(P.ip.lat, P.ip.lon, ipToTgt.course1, L * 0.52);
   const projL = await drawMap(ctx, left, mid, P.courseTrue, mppL, tiles);
+  recPanelImage(ctx, left);
+  clipR = left;
+  drawObstacles(ctx, projL, left, P, false);
   const ipP = projL(P.ip.lat, P.ip.lon);
   const tgtP = projL(P.tgt.lat, P.tgt.lon);
   const Y = "#ffff00";
@@ -476,29 +697,17 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
     const p = geo.direct(P.tgt.lat, P.tgt.lon, ipToTgt.course2 + 180, i * step);
     const q = projL(p.lat, p.lon);
     const red = i % 5 === 0;
-    ctx.strokeStyle = red ? "#e00000" : Y;
-    ctx.lineWidth = red ? 3 : 2.5;
-    ctx.beginPath();
-    ctx.moveTo(q.x - (nx / nl) * len(i), q.y - (ny / nl) * len(i));
-    ctx.lineTo(q.x, q.y);
-    ctx.stroke();
-    if (red) {
-      ctx.save();
-      ctx.font = FONT(22, 700);
-      ctx.fillStyle = Y;
-      ctx.shadowColor = "rgba(0,0,0,0.8)";
-      ctx.shadowBlur = 3;
-      ctx.textAlign = "right";
-      ctx.textBaseline = "middle";
-      ctx.fillText(
+    line(ctx, { x: q.x - (nx / nl) * len(i), y: q.y - (ny / nl) * len(i) }, q, red ? RED : Y, red ? 3 : 2.5);
+    if (red)
+      text(
+        ctx,
         String((i / 10).toFixed(1))
           .replace(".", ",")
           .replace(",0", ""),
         q.x - (nx / nl) * 26,
         q.y - (ny / nl) * 26,
+        { size: 22, color: Y, align: "right", shadow: true },
       );
-      ctx.restore();
-    }
   }
   // Weitere LZs vom selben IP (Deconfliction): gestrichelter Anflug + Markierung
   const inRect = (q, r) => q.x > r.x + 8 && q.x < r.x + r.w - 8 && q.y > r.y + 8 && q.y < r.y + r.h - 8;
@@ -517,23 +726,18 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
     ctx.lineTo(q.x, q.y);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(q.x, q.y, 11, 0, Math.PI * 2);
-    ctx.stroke();
     ctx.restore();
+    recLine(ipP, q, "#ffffff", 2, { dash: [12, 9] });
+    circle(ctx, q, 11, { stroke: "#ffffff", width: 3 });
     labelBox(ctx, `${o.name}${o.cs ? " · " + o.cs : ""}`, q.x + 18, q.y, { size: 16, bg: "rgba(0,0,0,0.75)", fg: "#fff" });
   }
   // TGT-Kreis + IP-Quadrat
-  ctx.strokeStyle = Y;
-  ctx.lineWidth = 3.5;
-  ctx.beginPath();
-  ctx.arc(tgtP.x, tgtP.y, rT, 0, Math.PI * 2);
-  ctx.stroke();
+  circle(ctx, tgtP, rT, { stroke: Y, width: 3.5 });
   labelBox(ctx, "TGT", tgtP.x - rT - 14, tgtP.y, { anchor: "right" });
   ctx.strokeStyle = Y;
   ctx.lineWidth = 3.5;
   ctx.strokeRect(ipP.x - 22, ipP.y - 22, 44, 44);
+  rec({ t: "rect", x: ipP.x - 22, y: ipP.y - 22, w: 44, h: 44, stroke: Y, width: 3.5 });
   labelBox(ctx, "IP", ipP.x - 40, ipP.y, { anchor: "right" });
   const qb = { x: ipP.x + (tgtP.x - ipP.x) * 0.22, y: ipP.y + (tgtP.y - ipP.y) * 0.22 };
   labelBox(ctx, `${crsTxt}\n${eteTxt}`, qb.x - 80, qb.y, { anchor: "right", size: 24 });
@@ -560,6 +764,7 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
     if (warnIdx >= 0) {
       // Warnzeile rot hinterlegen
       const lh = fs * 1.15;
+      rec({ t: "box", x: box.x + 1, y: box.y + 4 + lh * warnIdx, w: box.w - 2, h: lh, lines: [P.astro[warnIdx].slice(1)], size: fs, bg: RED, fg: "#fff", border: RED });
       ctx.fillStyle = "#e00000";
       ctx.fillRect(box.x + 1, box.y + 4 + lh * warnIdx, box.w - 2, lh);
       ctx.fillStyle = "#fff";
@@ -577,6 +782,9 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
   const mppR = viewM / right.w;
   const center = geo.direct(P.tgt.lat, P.tgt.lon, P.courseTrue, viewM * 0.06);
   const projR = await drawMap(ctx, right, center, P.courseTrue, mppR, tiles);
+  recPanelImage(ctx, right);
+  clipR = right;
+  drawObstacles(ctx, projR, right, P, true);
   const c = projR(P.tgt.lat, P.tgt.lon);
   const rPx = R / mppR;
   // Anflug von unten
@@ -592,36 +800,28 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
   const angO = Math.atan2(o1.y - c.y, o1.x - c.x);
   line(ctx, { x: c.x + Math.cos(angO) * rPx, y: c.y + Math.sin(angO) * rPx }, o1, Y, 4, true);
   labelBox(ctx, depTxt, o1.x + 30, o1.y + 50);
-  // LZ-Kreis, Mittelpunkt, Beschriftung
-  ctx.strokeStyle = Y;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.arc(c.x, c.y, rPx, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.fillStyle = Y;
-  ctx.beginPath();
-  ctx.arc(c.x, c.y, 10, 0, Math.PI * 2);
-  ctx.fill();
+  // LZ-Kreis, Hubschraubersymbol (maßstabsgetreu, Landerichtung), Beschriftung
+  circle(ctx, c, rPx, { stroke: Y, width: 4 });
+  const syms = await Promise.all([
+    P.heli ? loadSymbol(P.heli, P.chalk || 1) : null,
+    ...(P.others || []).map((o) => (o.heli ? loadSymbol(o.heli, o.chalk || 0) : null)),
+  ]);
+  if (syms[0]) drawSymbol(ctx, syms[0], c, 0, mppR);
+  else circle(ctx, c, 10, { fill: Y });
   labelBox(ctx, "TGT", c.x - rPx - 50, c.y, { anchor: "right" });
   // Weitere LZs im Detailausschnitt
-  for (const o of P.others || []) {
+  (P.others || []).forEach((o, i) => {
     const q = projR(o.lat, o.lon);
-    if (!inRect(q, right)) continue;
-    ctx.strokeStyle = "#fff";
-    ctx.lineWidth = 3;
-    ctx.setLineDash([8, 6]);
-    ctx.beginPath();
-    ctx.arc(q.x, q.y, Math.max(12, rPx * 0.6), 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    if (!inRect(q, right)) return;
+    circle(ctx, q, Math.max(12, rPx * 0.6), { stroke: "#ffffff", width: 3, dash: [8, 6] });
+    if (syms[i + 1] && isFinite(o.courseTrue)) drawSymbol(ctx, syms[i + 1], q, o.courseTrue - P.courseTrue, mppR);
     labelBox(ctx, `${o.name}${o.cs ? " · " + o.cs : ""}`, q.x + Math.max(12, rPx * 0.6) + 10, q.y, {
       size: 16,
       bg: "rgba(0,0,0,0.75)",
       fg: "#fff",
     });
-  }
+  });
   // Abstandsmaße zu Hindernissen
-  const RED = "#e00000";
   for (const cl of lzClearances(P, R)) {
     const e = projR(cl.edge.lat, cl.edge.lon),
       o = projR(cl.obj.lat, cl.obj.lon);
@@ -643,21 +843,16 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
     sby = right.y + right.h - 40;
   ctx.fillStyle = "rgba(255,255,255,0.85)";
   ctx.fillRect(sbx - 10, sby - 30, sb / mppR + 20, 42);
-  ctx.strokeStyle = "#000";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(sbx, sby - 8);
-  ctx.lineTo(sbx, sby);
-  ctx.lineTo(sbx + sb / mppR, sby);
-  ctx.lineTo(sbx + sb / mppR, sby - 8);
-  ctx.stroke();
-  ctx.fillStyle = "#000";
-  ctx.font = FONT(16, 700);
-  ctx.textAlign = "center";
-  ctx.fillText(`${sb} m`, sbx + sb / mppR / 2, sby - 16);
+  rec({ t: "rect", x: sbx - 10, y: sby - 30, w: sb / mppR + 20, h: 42, fill: "#ffffff" });
+  line(ctx, { x: sbx, y: sby - 8 }, { x: sbx, y: sby }, "#000000", 3);
+  line(ctx, { x: sbx, y: sby }, { x: sbx + sb / mppR, y: sby }, "#000000", 3);
+  line(ctx, { x: sbx + sb / mppR, y: sby }, { x: sbx + sb / mppR, y: sby - 8 }, "#000000", 3);
+  text(ctx, `${sb} m`, sbx + sb / mppR / 2, sby - 18, { size: 16, align: "center" });
   northIndicator(ctx, right.x + 130, right.y + right.h - 70, 44, P.courseTrue);
 
   // Trennlinie
+  clipR = null;
+  recLine({ x: half, y: top }, { x: half, y: PLATE_H }, "#ffffff", 2, { dash: [10, 8] });
   ctx.strokeStyle = "#fff";
   ctx.lineWidth = 2;
   ctx.setLineDash([10, 8]);
@@ -667,15 +862,15 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
   ctx.stroke();
   ctx.setLineDash([]);
   // Quellenangabe
-  ctx.font = FONT(13, 400);
-  ctx.fillStyle = "rgba(255,255,255,0.9)";
-  ctx.textAlign = "right";
-  ctx.textBaseline = "bottom";
-  ctx.fillText(
-    `${aerial ? `Luftbild: ${{ esri: "Esri", bing: "Bing", globe: "3D-Globus" }[basemap] || "Bing/Esri"}` : basemap === "topo" ? "Karte: © OpenTopoMap (CC-BY-SA), © OpenStreetMap" : "Karte: © OpenStreetMap-Mitwirkende"} · Hindernisse: © OpenStreetMap · IP2TGT – nicht für reale Einsatzplanung`,
+  text(
+    ctx,
+    `${aerial ? `Luftbild: ${{ esri: "Esri", bing: "Bing", google: "Google", globe: "3D-Globus" }[basemap] || "Esri/Bing/Google"}` : basemap === "topo" ? "Karte: © OpenTopoMap (CC-BY-SA), © OpenStreetMap" : "Karte: © OpenStreetMap-Mitwirkende"} · Hindernisse: © OpenStreetMap · IP2TGT – nicht für reale Einsatzplanung`,
     PLATE_W - 10,
     PLATE_H - 6,
+    { size: 13, weight: 400, color: "#ffffff", align: "right", baseline: "bottom" },
   );
   const capOk = (tiles.diag.capture || 0) - (tiles.diag.captureBlank || 0);
-  return { tilesOk: tiles.ok + capOk * 1000, tilesFailed: tiles.fail, diag: tiles.diag, aerial };
+  const vector = V;
+  V = null;
+  return { tilesOk: tiles.ok + capOk * 1000, tilesFailed: tiles.fail, diag: tiles.diag, aerial, vector };
 }
