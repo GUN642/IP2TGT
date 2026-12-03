@@ -1,7 +1,7 @@
 // 2D-Kartenauswahl für TGT und IP (Leaflet): Klicken, Marker ziehen, Ortssuche, eigene GPS-Position.
 
-import * as geo from "./geo.js?v=28";
-import { bingTile, esriTile, googleTile, esriImgTile } from "./imagery.js?v=28";
+import * as geo from "./geo.js?v=29";
+import { googleTile } from "./imagery.js?v=29";
 
 const LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/";
 const $ = (id) => document.getElementById(id);
@@ -97,14 +97,6 @@ function icon(kind) {
 
 function initMap() {
   map = L.map("map", { zoomControl: true, attributionControl: true, worldCopyJump: true });
-  const esri = L.tileLayer(
-    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-    { maxZoom: 20, maxNativeZoom: 19, attribution: "Esri, Maxar, Earthstar Geographics" },
-  );
-  const labels = L.tileLayer(
-    "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
-    { maxZoom: 20, maxNativeZoom: 19 },
-  );
   const topo = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
     maxZoom: 17,
     subdomains: "abc",
@@ -115,7 +107,6 @@ function initMap() {
     attribution: "© OpenStreetMap-Mitwirkende",
   });
   // Luftbild als Canvas-Kacheln aus einer Kette von Quellen (erste, die liefert, gewinnt):
-  // Esri per fetch (wie der 3D-Globus) -> Bing über Cesium ion
   const ChainLayer = L.GridLayer.extend({
     createTile(coords, done) {
       const tile = document.createElement("canvas");
@@ -133,24 +124,14 @@ function initMap() {
       return tile;
     },
   });
-  const opts = { maxZoom: 20, maxNativeZoom: 19 };
-  const aerial = new ChainLayer({
-    ...opts,
-    // Esri per fetch -> Google -> Bing -> Esri als normales Bild (falls CORS blockiert ist)
-    sources: [esriTile, googleTile, bingTile, esriImgTile],
-    attribution: "Esri, Maxar, Earthstar Geographics / Google / © Microsoft Bing Maps",
-  });
-  const google = new ChainLayer({ ...opts, maxNativeZoom: 20, sources: [googleTile], attribution: "Google" });
-  const bing = new ChainLayer({ ...opts, sources: [bingTile], attribution: "© Microsoft Bing Maps (über Cesium ion)" });
+  // Luftbild ausschließlich von Google
+  const google = new ChainLayer({ maxZoom: 21, maxNativeZoom: 20, sources: [googleTile], attribution: "Google" });
   const bases = {
-    Luftbild: L.layerGroup([aerial, labels]),
-    "Luftbild (Esri)": L.layerGroup([esri, labels]),
     "Luftbild (Google)": google,
-    "Luftbild (Bing)": L.layerGroup([bing, labels]),
     Topografisch: topo,
     OpenStreetMap: osm,
   };
-  (bases[store("layer")] || bases.Luftbild).addTo(map);
+  (bases[store("layer")] || bases["Luftbild (Google)"]).addTo(map);
   L.control.layers(bases, null, { position: "topright" }).addTo(map);
   map.on("baselayerchange", (e) => store("layer", e.name));
   L.control.scale({ metric: true, imperial: false, position: "bottomleft" }).addTo(map);

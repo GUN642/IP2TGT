@@ -2,7 +2,7 @@
 // Erzeugt eine vorab berechnete Trajektorie (zeitlich abgetastet), damit
 // Pause/Spulen jederzeit deterministisch funktioniert.
 
-import { direct } from "./geo.js?v=28";
+import { direct } from "./geo.js?v=29";
 
 export const PHASES = {
   LEADIN: "ANFLUG IP",
@@ -177,6 +177,12 @@ export function makePath(wps, ds, turnR = 0) {
 }
 
 /** Kurvenradius bei Standard-Querneigung (25°) */
+// Hindernisfreiheit im End-/Abflug: Abstand (m), freier Radius um die LZ (m), Sink-/Steiggradient
+const OBST_CLEAR = 10;
+const OBST_FREE = 15;
+const OBST_SINK = 0.8;
+const OBST_CLIMB = 0.3;
+
 export const turnRadius = (v) => (v * v) / (G0 * Math.tan(25 * DEG));
 
 /**
@@ -195,17 +201,60 @@ export function buildTrajectory(p) {
   const T1 = sDec / v0;
   const T2 = v0 / aDec;
   const T3 = p.hoverTime;
-  const T4 = Math.max(3, (p.hoverH / p.descentRate) * 1.4);
   const dep = p.dep || null;
+  // Hindernisfreiheit im End- und Abflug: Mindesthöhe über Hindernissen (H = Gelände bzw.
+  // Hindernisoberkante) mit begrenztem Sinken nach bzw. Steigen vor dem Hindernis.
+  // Der Landeplatz selbst (Radius OBST_FREE) gilt als frei.
+  const env = (prof, len, fromLz) => {
+    if (!prof || !prof.H) return null;
+    const H = prof.H, ds = prof.ds, m = H.length;
+    const E = new Float64Array(m).fill(-Infinity);
+    for (let i = 0; i < m; i++) {
+      const dLz = fromLz ? i * ds : len - i * ds;
+      // Hindernis gilt für die ganze Stützstelle (auch zwischen den Punkten): Nachbarn einbeziehen
+      const h = Math.max(H[i], i > 0 ? H[i - 1] : -Infinity, i < m - 1 ? H[i + 1] : -Infinity);
+      if (dLz > OBST_FREE && isFinite(h)) E[i] = h + OBST_CLEAR;
+    }
+    // in Flugrichtung: vor einem Hindernis nur mäßig steigen (up), danach steiler sinken (down)
+    // (Anflug: Flugrichtung i steigend; Abflug: ebenfalls i steigend, weg von der LZ)
+    const down = OBST_SINK * ds,
+      up = OBST_CLIMB * ds;
+    if (fromLz) {
+      for (let i = m - 2; i >= 0; i--) E[i] = Math.max(E[i], E[i + 1] - up);
+      for (let i = 1; i < m; i++) E[i] = Math.max(E[i], E[i - 1] - down);
+    } else {
+      for (let i = 1; i < m; i++) E[i] = Math.max(E[i], E[i - 1] - down);
+      for (let i = m - 2; i >= 0; i--) E[i] = Math.max(E[i], E[i + 1] - up);
+    }
+    return { ds, E, at: (x) => {
+      const f = Math.min(Math.max(x / ds, 0), m - 1);
+      const k = Math.min(Math.floor(f), m - 2);
+      const fr = f - k;
+      const a = E[k], b = E[k + 1];
+      if (!isFinite(a) || !isFinite(b)) return Math.max(a, b);
+      return a * (1 - fr) + b * fr;
+    } };
+  };
+  const envA = env(p.obstProfile, D, false);
+  const envD = dep ? env(p.depObst, dep.length, true) : null;
+  const gT = p.gTGT ?? 0;
+  // Schwebehöhe ggf. über umliegende Hindernisse anheben (dann senkrechter Abstieg)
+  const hExtra = envA ? Math.min(40, Math.max(0, envA.at(D) - (gT + p.hoverH))) : 0;
+  const hHov = p.hoverH + hExtra;
+  const T4 = Math.max(3, (hHov / p.descentRate) * 1.4);
   const T5 = dep ? Math.max(3, p.groundTime || 0) : 8;
   // Abflug: senkrecht abheben, auf Abflugkurs drehen, beschleunigen und steigen, dann auf Kurs
   const hdgIn = path.at(D - 1).crs;
   const hdgOut = dep ? dep.at(1).crs : hdgIn;
   const dYaw = angDiff(hdgIn, hdgOut);
-  const Tlift = Math.max(3, (p.hoverH / p.descentRate) * 1.2);
-  const Tturn = dep ? Math.abs(dYaw) / 20 : 0;
-  const T6 = dep ? Tlift + Tturn + 1 : 0;
-  const aAcc = 2.0;
+  // zügig: kurzes Abheben, Drehen auf Abflugkurs bereits im Steigen, Rest der Drehung beim Anfahren
+  // Steighöhe über der LZ vor dem Anfahren (über Hindernisse am Abflugweg hinweg)
+  const hLift = Math.max(p.hoverH + 4, envD ? Math.min(60, envD.at(0) - gT) : 0);
+  const Tlift = Math.max(2.5, hLift / 2.5); // ca. 500 ft/min senkrecht
+  const Tturn = dep ? Math.abs(dYaw) / 30 : 0;
+  const tTurn0 = 0.3 * Tlift; // Drehbeginn kurz nach dem Abheben
+  const T6 = dep ? Math.max(Tlift, tTurn0 + 0.75 * Tturn) : 0;
+  const aAcc = 3.0;
   const dAcc = dep ? Math.min((v0 * v0) / (2 * aAcc), dep.length * 0.8) : 0;
   const vAcc = Math.sqrt(2 * aAcc * dAcc);
   const T7 = dep ? vAcc / aAcc : 0;
@@ -240,18 +289,18 @@ export function buildTrajectory(p) {
       v[i] = v0 - aDec * tau;
       acc[i] = -aDec;
       const r = (D - s[i]) / dDec;
-      agl[i] = p.hoverH + (p.agl - p.hoverH) * smoothstep(r);
+      agl[i] = hHov + (p.agl - hHov) * smoothstep(r);
       w[i] = smoothstep(1 - r);
       phase[i] = 2;
     } else if (ti < T1 + T2 + T3) {
       s[i] = D;
-      agl[i] = p.hoverH;
+      agl[i] = hHov;
       w[i] = 1;
       phase[i] = 3;
     } else if (ti < tL) {
       const x = (ti - T1 - T2 - T3) / T4;
       s[i] = D;
-      agl[i] = p.hoverH * (0.5 + 0.5 * Math.cos(Math.PI * x));
+      agl[i] = hHov * (0.5 + 0.5 * Math.cos(Math.PI * x));
       w[i] = 1;
       phase[i] = 4;
     } else if (ti < tUp || !dep) {
@@ -261,8 +310,8 @@ export function buildTrajectory(p) {
     } else if (ti < tDep) {
       const tau = ti - tUp;
       s[i] = D;
-      agl[i] = p.hoverH * smoothstep(tau / Tlift);
-      yaw[i] = Tturn > 0 ? smoothstep((tau - Tlift) / Tturn) : 1;
+      agl[i] = hLift * smoothstep(tau / Tlift);
+      yaw[i] = Tturn > 0 ? smoothstep((tau - tTurn0) / Tturn) : 1;
       w[i] = 1;
       phase[i] = 6;
     } else if (ti < tOut) {
@@ -272,9 +321,9 @@ export function buildTrajectory(p) {
       v[i] = aAcc * tau;
       acc[i] = aAcc;
       const r = sd[i] / Math.max(dAcc, 1);
-      agl[i] = p.hoverH + (p.agl - p.hoverH) * smoothstep(r);
+      agl[i] = hLift + (p.agl - hLift) * smoothstep(r);
       w[i] = 1 - smoothstep(r);
-      yaw[i] = 1;
+      yaw[i] = Tturn > 0 ? smoothstep((ti - tUp - tTurn0) / Tturn) : 1;
       phase[i] = 7;
     } else {
       s[i] = D;
@@ -316,6 +365,13 @@ export function buildTrajectory(p) {
   const Gs = new Float64Array(n);
   for (let i = 0; i < n; i++)
     Gs[i] = phase[i] >= 7 && p.depProfile ? interp(p.depProfile, sd[i]) : interp(p.profile, s[i]);
+  // Verzögerung bzw. Anfahren: nie tiefer als die Hindernis-Mindesthöhe
+  for (let i = 0; i < n; i++) {
+    const e = phase[i] === 2 && envA ? envA.at(s[i]) : phase[i] === 7 && envD ? envD.at(sd[i]) : -Infinity;
+    if (!isFinite(e)) continue;
+    const alt = (1 - w[i]) * Gs[i] + w[i] * gT + agl[i];
+    if (e > alt) agl[i] += e - alt;
+  }
 
   const phaseNames = [
     PHASES.LEADIN,
@@ -358,6 +414,7 @@ export function buildTrajectory(p) {
       if (ph >= 7 && dep) {
         pos = dep.at(sdi);
         track = pos.crs;
+        if (ph === 7) track = pos.crs - dYaw * (1 - L(yaw)); // Restdrehung beim Anfahren
       } else {
         pos = path.at(si);
         track = ph >= 3 ? hdgIn : pos.crs;

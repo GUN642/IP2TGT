@@ -122,6 +122,14 @@ function googleProvider() {
   return googleProv;
 }
 
+/** Google-Luftbild-Provider für den 3D-Globus (Promise); bei Fehler neuer Versuch beim nächsten Aufruf */
+export function googleImageryProvider() {
+  return googleProvider().catch((e) => {
+    googleProv = null;
+    throw e;
+  });
+}
+
 /** Google-Luftbildkachel (Web Mercator x/y/z) als Canvas oder null */
 export async function googleTile(x, y, z, onErr = () => {}) {
   if (Date.now() < googleDown) return null;

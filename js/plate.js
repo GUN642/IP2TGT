@@ -1,13 +1,12 @@
 // Target Approach Plate: Kopfzeile, links Strecke IP -> TGT (Kurs oben), rechts LZ-Detail
 // mit LZ-Kreis, An-/Abflug und Abstandsmaßen zu Hindernissen. Zeichnung auf Canvas.
 
-import * as geo from "./geo.js?v=28";
-import { isBlankImage } from "./imagery.js?v=28";
-import { SYMBOLS } from "./symbols.js?v=28";
+import * as geo from "./geo.js?v=29";
+import { isBlankImage } from "./imagery.js?v=29";
+import { SYMBOLS } from "./symbols.js?v=29";
 
 const DEG = Math.PI / 180;
 const R_EARTH = 6371008.8;
-const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 
 export const PLATE_W = 2000;
 export const PLATE_H = 1400;
@@ -263,15 +262,6 @@ function fetchImg(url) {
   return fetchCache.get(url);
 }
 
-/** Esri-Kachel per fetch oder <img>; leere (einfarbige) Kacheln gelten als Fehlschlag */
-async function esriTile(url, d, kind) {
-  const e = await (kind === "fetch" ? fetchImg : loadImg)(url);
-  const ok = e && !isBlankImage(e) ? e : null;
-  if (e && !ok && !d.errors.includes("Esri: leere Kacheln")) d.errors.push("Esri: leere Kacheln");
-  d.esri[kind][ok ? "ok" : "fail"]++;
-  return ok;
-}
-
 const mercX = (lon, z) => ((lon + 180) / 360) * 256 * 2 ** z;
 const mercY = (lat, z) => {
   const r = lat * DEG;
@@ -306,7 +296,7 @@ async function drawMap(ctx, rect, center, courseDeg, mpp, tiles) {
   const y0 = Math.floor((cy - off / 2) / 256),
     y1 = Math.floor((cy + off / 2) / 256);
   const jobs = [];
-  const src = tiles.basemap; // aerial (auto) | esri | bing | globe | topo | osm
+  const src = tiles.basemap; // aerial (Google) | globe | topo | osm
   if (src !== "globe")
     for (let tx = x0; tx <= x1; tx++)
       for (let ty = y0; ty <= y1; ty++) {
@@ -317,15 +307,8 @@ async function drawMap(ctx, rect, center, courseDeg, mpp, tiles) {
           load = loadImg(`https://${"abc"[(xx + ty) % 3]}.tile.opentopomap.org/${z}/${xx}/${ty}.png`);
         else if (src === "osm") load = loadImg(`https://tile.openstreetmap.org/${z}/${xx}/${ty}.png`);
         else {
-          const url = ESRI.replace("{z}", z).replace("{x}", xx).replace("{y}", ty);
-          // auto: Esri (fetch) -> Bing (ion) -> Bildquelle des 3D-Globus -> Esri (<img>);
-          // sonst nur die gewählte Quelle
-          const d = tiles.diag;
-          const viaSource = (im) => (im || !tiles.source ? im : tiles.source(xx, ty, z, d, src));
-          const esriImg = (im) => im || esriTile(url, d, "img");
-          if (src === "esri") load = esriTile(url, d, "fetch").then(esriImg);
-          else if (src === "bing" || src === "google") load = viaSource(null);
-          else load = esriTile(url, d, "fetch").then(viaSource).then(esriImg);
+          // Luftbild ausschließlich von Google
+          load = tiles.source ? tiles.source(xx, ty, z, tiles.diag, src) : Promise.resolve(null);
         }
         jobs.push(
           load.then((im) => {
@@ -597,7 +580,7 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
   placed = [];
   V = [];
   clipR = null;
-  const basemap = P.basemap || "aerial";
+  const basemap = ["topo", "osm", "globe"].includes(P.basemap) ? P.basemap : "aerial";
   const aerial = basemap !== "topo" && basemap !== "osm";
   const tiles = {
     alive,
@@ -864,7 +847,7 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
   // Quellenangabe
   text(
     ctx,
-    `${aerial ? `Luftbild: ${{ esri: "Esri", bing: "Bing", google: "Google", globe: "3D-Globus" }[basemap] || "Esri/Bing/Google"}` : basemap === "topo" ? "Karte: © OpenTopoMap (CC-BY-SA), © OpenStreetMap" : "Karte: © OpenStreetMap-Mitwirkende"} · Hindernisse: © OpenStreetMap · IP2TGT – nicht für reale Einsatzplanung`,
+    `${aerial ? `Luftbild: ${{ globe: "Google (3D-Globus)" }[basemap] || "Google"}` : basemap === "topo" ? "Karte: © OpenTopoMap (CC-BY-SA), © OpenStreetMap" : "Karte: © OpenStreetMap-Mitwirkende"} · Hindernisse: © OpenStreetMap · IP2TGT – nicht für reale Einsatzplanung`,
     PLATE_W - 10,
     PLATE_H - 6,
     { size: 13, weight: 400, color: "#ffffff", align: "right", baseline: "bottom" },

@@ -1,23 +1,23 @@
 // IP2TGT – Hauptanwendung: UI, Szenen-Setup, Kameras, Simulationsschleife.
 
-import * as geo from "./geo.js?v=28";
-import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=28";
-import { getHelicopterDef } from "./models.js?v=28";
-import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=28";
-import { VisualMode } from "./nvg.js?v=28";
-import { Hud } from "./hud.js?v=28";
-import { mountCockpit, moveCockpit } from "./cockpit.js?v=28";
-import { createCapture } from "./capture.js?v=28";
-import { initTutorial } from "./tutorial.js?v=28";
-import { initChangelog, APP_VERSION } from "./changelog.js?v=28";
-import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=28";
-import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=28";
-import { loadObstacles, obstacleQuery } from "./obstacles.js?v=28";
-import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=28";
-import { renderPlate } from "./plate.js?v=28";
-import { bingTile, googleTile, setImageryKeys, toCanvas, isBlankImage } from "./imagery.js?v=28";
-import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=28";
-import { SkyFx } from "./skyfx.js?v=28";
+import * as geo from "./geo.js?v=29";
+import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=29";
+import { getHelicopterDef } from "./models.js?v=29";
+import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=29";
+import { VisualMode } from "./nvg.js?v=29";
+import { Hud } from "./hud.js?v=29";
+import { mountCockpit, moveCockpit } from "./cockpit.js?v=29";
+import { createCapture } from "./capture.js?v=29";
+import { initTutorial } from "./tutorial.js?v=29";
+import { initChangelog, APP_VERSION } from "./changelog.js?v=29";
+import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=29";
+import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=29";
+import { loadObstacles, obstacleQuery } from "./obstacles.js?v=29";
+import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=29";
+import { renderPlate } from "./plate.js?v=29";
+import { googleTile, googleImageryProvider, setImageryKeys } from "./imagery.js?v=29";
+import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=29";
+import { SkyFx } from "./skyfx.js?v=29";
 
 const Cesium = window.Cesium;
 const { NM, FT, KT } = geo;
@@ -68,7 +68,7 @@ const DEFAULTS = {
   obstacles: true,
   heli: "CH53",
   source: "ion",
-  imagery: "esri",
+  imagery: "google",
   quality: isMobile ? "low" : "normal",
   buildings: true,
   shadows: true,
@@ -288,25 +288,15 @@ function applyQuality() {
   if (data.tileset) data.tileset.maximumScreenSpaceError = q.sse3d;
 }
 
-function esriProvider() {
-  return new Cesium.UrlTemplateImageryProvider({
-    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-    maximumLevel: 19,
-    credit: new Cesium.Credit("Luftbild: Esri, Maxar, Earthstar Geographics, GIS User Community"),
-  });
-}
-
+// Luftbild des 3D-Globus: ausschließlich Google-Satellitenbilder (eigener Google-Key oder über Cesium ion)
 async function addImagery() {
   viewer.imageryLayers.removeAll();
-  let provider;
-  if (cfg.imagery === "bing" && keys.ion) {
-    try {
-      provider = await Cesium.IonImageryProvider.fromAssetId(2);
-    } catch (e) {
-      toast("Bing-Luftbild nicht verfügbar – Esri wird verwendet.", true);
-    }
+  try {
+    viewer.imageryLayers.addImageryProvider(await googleImageryProvider());
+  } catch (e) {
+    console.warn("Google-Luftbild", e);
+    toast(`Google-Luftbild nicht erreichbar (${e?.message || e}). Netzwerk/Cesium-ion-Token prüfen.`, true, 8000);
   }
-  viewer.imageryLayers.addImageryProvider(provider || esriProvider());
 }
 
 async function setupData() {
@@ -1337,20 +1327,52 @@ function neededBox(legs, margin = 2000) {
     dLon = margin / (111320 * Math.cos((la[0] * Math.PI) / 180));
   return [Math.min(...la) - dLat, Math.min(...lo) - dLon, Math.max(...la) + dLat, Math.max(...lo) + dLon];
 }
-const areaFor = (legs) => findArea(neededBox(legs));
+// Planungsgebiet: ±3 km um die Landezonen
+const AREA_MARGIN = 3000;
+function lzBox(legs, margin) {
+  const la = legs.map((l) => l.tgt.lat),
+    lo = legs.map((l) => l.tgt.lon);
+  const dLat = margin / 111320,
+    dLon = margin / (111320 * Math.cos((la[0] * Math.PI) / 180));
+  return [Math.min(...la) - dLat, Math.min(...lo) - dLon, Math.max(...la) + dLat, Math.max(...lo) + dLon];
+}
+// gespeichertes Gebiet, das die Landezonen (mit Rand) enthält
+const areaFor = (legs) => findArea(lzBox(legs, AREA_MARGIN - 800));
+/**
+ * OSM-Daten aus dem gespeicherten Gebiet; deckt es die Route nicht vollständig ab, wird der Rest
+ * (Korridor zum IP) zusätzlich online abgefragt und zusammengeführt (fällt das aus, nur Gebietsdaten).
+ */
+function areaOsm(legs, kind, liveQ) {
+  const area = areaFor(legs);
+  if (!area) return undefined;
+  const a = areaData(area, kind);
+  if (!liveQ || findArea(neededBox(legs)) === area) return a;
+  const live = overpassQuery(liveQ, () => {}, 60000).catch(() => ({ elements: [] }));
+  return Promise.all([a, live]).then(([x, y]) => {
+    const seen = new Set();
+    const elements = [];
+    for (const el of [...(x.elements || []), ...(y.elements || [])]) {
+      const k = el.type + el.id;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      elements.push(el);
+    }
+    return { elements };
+  });
+}
 
 /** Startet die Overpass-Abfragen sofort (Ergebnis wird geteilt/zwischengespeichert) */
 function prefetchOsm(m, { buildings = true, obstacles = true, trees = cfg.trees } = {}) {
   const legs = m.legs || [m];
-  const area = areaFor(legs);
-  const quiet = (p) => p.catch(() => {});
-  if (area) {
-    if (buildings) quiet(areaData(area, "buildings"));
-    quiet(areaData(area, "obstacles"));
+  const quiet = (p) => p && p.catch(() => {});
+  const bq = buildingQuery(legs.map(buildingPolygon));
+  const q = obstacleQuery(m, { obstacles, trees, mobile: isMobile, extra: extraOf(m) });
+  if (areaFor(legs)) {
+    if (buildings) quiet(areaOsm(legs, "buildings", bq));
+    quiet(areaOsm(legs, "obstacles", q));
     return;
   }
-  if (buildings) quiet(overpassQuery(buildingQuery(legs.map(buildingPolygon))));
-  const q = obstacleQuery(m, { obstacles, trees, mobile: isMobile, extra: extraOf(m) });
+  if (buildings) quiet(overpassQuery(bq));
   if (q) quiet(overpassQuery(q, () => {}, 95000));
 }
 
@@ -1382,10 +1404,9 @@ async function buildingFootprints(legs, onStatus, sampleGround = null) {
   const key = rk + (sampleGround ? ":g" : ":");
   // Grundrisse ohne Bodenhöhen: jeder Eintrag zu diesen Routen passt
   if (fpCache.key === key || (!sampleGround && fpCache.key?.split(":")[0] === rk)) return fpCache.list;
-  const area = areaFor(legs);
   const res = await loadOsmBuildings(legs.map(buildingPolygon), sampleGround, onStatus, {
     build3d: false,
-    data: area ? areaData(area, "buildings") : undefined,
+    data: areaOsm(legs, "buildings", buildingQuery(legs.map(buildingPolygon))),
   });
   fpCache = { key, list: res.footprints };
   return res.footprints;
@@ -1397,7 +1418,6 @@ async function plateObstacles(m, onStatus) {
   const base = obstBaseKey(m, cfg.trees, true, false);
   if (data.obst && obstKey?.startsWith(obstBaseKey(m, cfg.trees, true) + ",")) return data.obst.plate;
   if (plateObst.has(base)) return plateObst.get(base);
-  const area = areaFor([m]);
   const r = await loadObstacles(scene, m, {
     trees: cfg.trees,
     obstacles: true,
@@ -1405,7 +1425,7 @@ async function plateObstacles(m, onStatus) {
     mobile: isMobile,
     render: false,
     onStatus,
-    data: area ? areaData(area, "obstacles") : undefined,
+    data: areaOsm([m], "obstacles", obstacleQuery(m, { obstacles: true, trees: cfg.trees, mobile: isMobile })),
   });
   plateObst.set(base, r.plate);
   return r.plate;
@@ -1418,7 +1438,6 @@ async function loadMissionObstacles(m, N, trees, onStatus) {
     data.obst.destroy();
     data.obst = null;
   }
-  const area = areaFor(m.legs || [m]);
   data.obst = await loadObstacles(scene, m, {
     trees,
     obstacles: cfg.obstShow,
@@ -1428,7 +1447,11 @@ async function loadMissionObstacles(m, N, trees, onStatus) {
     sampleGround: (p) => sampleTerrarium(p, 14).then((h) => h.map((x) => x + N)),
     onStatus,
     extra: extraOf(m),
-    data: area ? areaData(area, "obstacles") : undefined,
+    data: areaOsm(
+      m.legs || [m],
+      "obstacles",
+      obstacleQuery(m, { obstacles: cfg.obstShow, trees, mobile: isMobile, extra: extraOf(m) }),
+    ),
   });
   obstKey = key;
   const c = data.obst.counts;
@@ -1461,9 +1484,8 @@ async function loadStandardBuildings(legs, onStatus) {
     data.osm = null;
     data.osmFootprints = [];
   }
-  const area = areaFor(legs);
   const res = await loadOsmBuildings(legs.map(buildingPolygon), (pts) => sampleTerrarium(pts, 14), onStatus, {
-    data: area ? areaData(area, "buildings") : undefined,
+    data: areaOsm(legs, "buildings", buildingQuery(legs.map(buildingPolygon))),
   });
   data.osmFootprints = res.footprints;
   if (res.primitive) {
@@ -1575,47 +1597,14 @@ async function makePlate() {
     };
     $("plateDlg").showModal();
     pauseRendering(true);
-    // Luftbild-Kacheln: Quelle des 3D-Globus, sonst Bing über Cesium ion, sonst (in plate.js) Esri direkt
-    const prov = viewer.imageryLayers.length ? viewer.imageryLayers.get(0).imageryProvider : null;
-    const globeOk = prov && prov.tilingScheme instanceof Cesium.WebMercatorTilingScheme;
+    // Luftbild-Kacheln ausschließlich von Google (Einfarbige Sperrbilder gelten als Fehlschlag)
     const note = (d, msg) => {
       if (d.errors.length < 3 && !d.errors.includes(msg)) d.errors.push(msg);
     };
-    // Reihenfolge: Bing (Cesium ion) -> Bildquelle des Globus -> (plate.js) Esri direkt.
-    // Einfarbige Kacheln (z. B. Sperrbilder eines Proxys) gelten als Fehlschlag.
-    P.tileSource = async (x, y, z, d, mode) => {
-      if (mode === "google") {
-        const g = await googleTile(x, y, z, (msg) => note(d, `Google: ${msg}`));
-        d.google[g ? "ok" : "fail"]++;
-        return g;
-      }
-      let im = await bingTile(x, y, z, (msg) => note(d, `Bing: ${msg}`));
-      if (im && isBlankImage(im)) {
-        note(d, "Bing: leere Kacheln");
-        im = null;
-      }
-      d.bing[im ? "ok" : "fail"]++;
-      if (!im && mode === "aerial") {
-        im = await googleTile(x, y, z, (msg) => note(d, `Google: ${msg}`));
-        d.google[im ? "ok" : "fail"]++;
-      }
-      if (!im && mode === "aerial" && globeOk && z <= (prov.maximumLevel ?? 19)) {
-        im = await Promise.race([
-          Promise.resolve(prov.requestImage(x, y, z)),
-          new Promise((_, rej) => setTimeout(() => rej(new Error("Zeitüberschreitung")), 15000)),
-        ])
-          .then((r) => (r ? toCanvas(r) : null))
-          .catch((e) => {
-            note(d, `Globus: ${e?.message || e}`);
-            return null;
-          });
-        if (im && isBlankImage(im)) {
-          note(d, "Globus: leere Kacheln");
-          im = null;
-        }
-        d.globe[im ? "ok" : "fail"]++;
-      }
-      return im || null;
+    P.tileSource = async (x, y, z, d) => {
+      const g = await googleTile(x, y, z, (msg) => note(d, `Google: ${msg}`));
+      d.google[g ? "ok" : "fail"]++;
+      return g;
     };
     if (globe.show) P.capture = captureGlobe;
     P.basemap = cfg.plMap;
@@ -1649,8 +1638,7 @@ function plateDiag(res) {
   const dg = res.diag;
   if (!res.aerial || !dg) return "";
   const n = (o) => (o.ok + o.fail ? `${o.ok}/${o.ok + o.fail}` : "–");
-  const parts = [`Bing ${n(dg.bing)}`, `Google ${n(dg.google)}`, `Globus ${n(dg.globe)}`, `Esri ${n(dg.esri.fetch)}`];
-  if (dg.esri.img.ok + dg.esri.img.fail) parts.push(`Esri(img) ${n(dg.esri.img)}`);
+  const parts = [`Google ${n(dg.google)}`];
   if (dg.capture) parts.push(`Aufnahme ${dg.capture - (dg.captureBlank || 0)}/${dg.capture}`);
   return `Luftbild-Kacheln: ${parts.join(", ")}${dg.errors.length ? " · " + dg.errors.join(" · ") : ""}`;
 }
@@ -1676,6 +1664,8 @@ async function startMission() {
   const m = mission;
   $("startBtn").disabled = true;
   setPlaying(false);
+  // vorherigen Anflug vollständig beenden (sonst bleiben dessen Luftfahrzeuge stehen)
+  if (sim.traj || sim.fleet?.length) exitSim();
   try {
     loading("Mission wird vorbereitet", "Geodaten werden initialisiert …");
     if (data.source !== cfg.source) await setupData();
@@ -1703,6 +1693,7 @@ async function startMission() {
       return r;
     };
     let levelWarn = "";
+    await hideAllAircraft();
     labelColl.removeAll();
     sim.fleet = m.legs.map((leg, k) => {
       const A = take(leg.path.pts.length);
@@ -1735,6 +1726,8 @@ async function startMission() {
         groundTime: leg.ground,
         dep: leg.dep,
         depProfile: { ds, G: Gd },
+        obstProfile: { ds, H: Float64Array.from(A.g.map((g, i) => Math.max(g, A.o[i]))) },
+        depObst: { ds, H: rawD },
         gTGT,
       };
       const traj = buildTrajectory(params);
@@ -1755,7 +1748,7 @@ async function startMission() {
       };
     });
     sim.ownAc = sim.fleet.find((a) => a.own);
-    // 10 s nach dem Abheben ist ein Luftfahrzeug „weg“ (wird ausgeblendet, kein weiterer Abflug nötig)
+    // AC_LINGER s nach dem Abheben endet die Animation eines Luftfahrzeugs (es bleibt eingefroren stehen)
     for (const a of sim.fleet) a.tEnd = isFinite(a.traj.times.liftoff) ? Math.min(a.traj.total, a.traj.times.liftoff + AC_LINGER) : a.traj.total;
     sim.missionAll = m;
     setFocus(sim.ownAc, false);
@@ -1820,8 +1813,8 @@ async function startMission() {
 // Fokus: Kamera, HUD und Telemetrie folgen einem wählbaren Luftfahrzeug
 // ---------------------------------------------------------------------------
 
-const AC_LINGER = 10;
-const CAM_TRANS_MS = 2500; // Dauer der Kamerafahrt zur LZ // s nach dem Abheben bis zum Ausblenden
+const AC_LINGER = 20; // s nach dem Abheben bis zum Einfrieren
+const CAM_TRANS_MS = 2500; // Dauer der Kamerafahrt zur LZ
 
 function setFocus(ac, ui = true) {
   if (!ac) return;
@@ -1855,7 +1848,7 @@ function buildFocusSel() {
   sel.value = String(sim.fleet.indexOf(sim.focusAc));
   $("focusWrap").hidden = sim.fleet.length < 2;
 }
-/** Fokus-Maschine 10 s nach dem Abheben ausgeblendet: Kamera zur Landezone */
+/** Fokus-Maschine 20 s nach dem Abheben eingefroren: Kamera zur Landezone */
 function checkFocusEnd() {
   const ac = sim.focusAc;
   if (!ac) return;
@@ -1869,8 +1862,8 @@ function checkFocusEnd() {
   } else if (!ended) ac.endHandled = false;
 }
 
-const SEP_RED = 150,
-  SEP_AMBER = 500; // m
+const SEP_RED = 50,
+  SEP_AMBER = 100; // m
 
 /** Für jedes andere Luftfahrzeug: geringster Abstand zum eigenen und Annäherung an die eigene LZ */
 function analyzeTraffic() {
@@ -1952,7 +1945,7 @@ function updateTrafficBox() {
     if (!el) return;
     const b = a.lastSt;
     if (!b || sim.t > a.tEnd) {
-      el.textContent = "außer Sicht";
+      el.textContent = b ? "eingefroren" : "—";
       return;
     }
     const dx = (b.lon - own.lon) * kx,
@@ -2289,9 +2282,9 @@ scene.preUpdate.addEventListener(() => {
   const inCockpit = sim.view === "cockpit";
   let ownMats = null;
   for (const ac of sim.fleet) {
-    // nach Ende des eigenen Abflugs verschwindet ein Luftfahrzeug (außer dem eigenen)
-    const active = sim.t <= ac.tEnd + 0.01;
-    const st = ac.traj.sample(Math.min(sim.t, ac.traj.total), ac.gTGT);
+    // nach Ende des Abflugs (tEnd) bleibt ein Luftfahrzeug eingefroren stehen
+    const tAc = Math.min(sim.t, ac.tEnd, ac.traj.total);
+    const st = ac.traj.sample(tAc, ac.gTGT);
     // Sicherheitsnetz: liegt das gerenderte Gelände (z. B. noch grobe Kachel) über der
     // geplanten Flughöhe, wird die Darstellung sanft angehoben statt „unter die Erde“ zu fliegen.
     let lift = 0;
@@ -2302,8 +2295,8 @@ scene.preUpdate.addEventListener(() => {
     ac.lift += (lift - ac.lift) * Math.min(1, dt * (lift > ac.lift ? 6 : 1.5));
     if (ac.lift > 0.05) st.alt += ac.lift;
     ac.lastSt = st;
-    const mats = updateHeliMatrices(ac.obj, st, sim.t);
-    const visible = active && !capturing && !(ac === sim.focusAc && inCockpit);
+    const mats = updateHeliMatrices(ac.obj, st, tAc);
+    const visible = !capturing && !(ac === sim.focusAc && inCockpit);
     ac.obj.models.forEach((x) => (x.show = visible));
     ac.label.show = visible && cfg.labels;
     if (ac.label.show) {
@@ -2813,7 +2806,6 @@ $("hoverH").value = cfg.hoverH;
 $("descRate").value = cfg.descRate;
 $("obstacles").checked = cfg.obstacles;
 $("source").value = cfg.source;
-$("imagery").value = cfg.imagery;
 $("quality").value = cfg.quality;
 $("buildings").checked = cfg.buildings;
 $("shadows").checked = cfg.shadows;
@@ -2954,16 +2946,6 @@ $("source").addEventListener("change", async (e) => {
   await setupData();
   loading(false);
 });
-$("imagery").addEventListener("change", async (e) => {
-  cfg.imagery = e.target.value;
-  saveCfg();
-  if (cfg.imagery === "bing" && !keys.ion) {
-    toast("Bing-Luftbild benötigt einen Cesium-ion-Token.", true);
-    $("keysDlg").showModal();
-    return;
-  }
-  await addImagery();
-});
 $("quality").addEventListener("change", (e) => {
   cfg.quality = e.target.value;
   saveCfg();
@@ -3066,26 +3048,27 @@ $("areaSave").addEventListener("click", async () => {
   const m = computeMission();
   if (!m.ok) return toast(m.error || "Eingaben prüfen", true);
   if (!window.caches) return toast("Dieser Browser kann keine Daten speichern.", true);
-  // großzügig um alle Routen (kleine Änderungen bleiben im Gebiet), auf 0,01° gerundet
-  const bb0 = neededBox(m.legs, 3500);
-  const bb = [Math.floor(bb0[0] * 100) / 100, Math.floor(bb0[1] * 100) / 100, Math.ceil(bb0[2] * 100) / 100, Math.ceil(bb0[3] * 100) / 100];
+  // ±3 km um die Landezonen
+  const bb = lzBox(m.legs, AREA_MARGIN);
   const wKm = (bb[3] - bb[1]) * 111.32 * Math.cos((bb[0] * Math.PI) / 180),
     hKm = (bb[2] - bb[0]) * 111.32;
-  if (wKm * hKm > 1600) return toast(`Gebiet zu groß (${wKm.toFixed(0)} × ${hKm.toFixed(0)} km, max. ca. 40 × 40 km).`, true, 7000);
-  const routes = m.legs.map((l) => [...l.path.pts, l.depEnd]);
+  if (wKm * hKm > 1600) return toast(`Gebiet zu groß (${wKm.toFixed(0)} × ${hKm.toFixed(0)} km, max. ca. 40 × 40 km) – Landezonen liegen zu weit auseinander.`, true, 7000);
+  const inBox = (p) => p.lat >= bb[0] && p.lat <= bb[2] && p.lon >= bb[1] && p.lon <= bb[3];
+  const routes = m.legs.map((l) => [...l.path.pts, l.depEnd].filter(inBox)).filter((r) => r.length);
   const lzs = m.legs.map((l) => l.tgt);
   const est = estimateTiles(bb, routes, lzs);
-  const mb = Math.round(est.imagery * 0.022 + est.terrain * 0.07);
+  const mb = Math.max(1, Math.round(est.terrain * 0.07 + 2));
   if (
     !confirm(
-      `Planungsgebiet ${wKm.toFixed(0)} × ${hKm.toFixed(0)} km speichern?
+      `Planungsgebiet ${wKm.toFixed(1)} × ${hKm.toFixed(1)} km um die Landezone${lzs.length > 1 ? "n" : ""} speichern?
 
 ` +
         `• OSM: Gebäude, Leitungen, Masten, Wald
-• ${est.imagery.toLocaleString("de-DE")} Luftbild- und ${est.terrain} Geländekacheln
-
+• ${est.terrain} Geländekacheln
 ` +
-        `Download ca. ${mb} MB – am besten im WLAN.`,
+        `(Google-Luftbilder werden beim Ansehen geladen, nicht vorab.)
+
+Download ca. ${mb} MB.`,
     )
   )
     return;
@@ -3098,6 +3081,7 @@ $("areaSave").addEventListener("click", async () => {
     const name = [...new Set(m.legs.map((l) => l.name))].slice(0, 3).join(", ");
     const res = await saveArea(bb, routes, lzs, {
       name,
+      imagery: false,
       signal: areaAbort.signal,
       onProgress: (t) => loading(null, t),
       onCommit: renderAreaList,
@@ -3115,7 +3099,7 @@ $("areaSave").addEventListener("click", async () => {
     plateObst.clear();
     const st = res.stat;
     toast(
-      `Gebiet gespeichert: ${(st.bytes / 1048576).toFixed(0)} MB · ${st.buildings.toLocaleString("de-DE")} OSM-Gebäude · ${st.imagery.toLocaleString("de-DE")} Luftbild-Kacheln` +
+      `Gebiet gespeichert: ${(st.bytes / 1048576).toFixed(0)} MB · ${st.buildings.toLocaleString("de-DE")} OSM-Gebäude · ${st.terrain.toLocaleString("de-DE")} Geländekacheln` +
         (st.failed ? ` · ${st.failed} Kacheln fehlgeschlagen` : ""),
       !!st.failed,
       8000,
@@ -3175,7 +3159,7 @@ $("platePptx").addEventListener("click", async () => {
   const b = $("platePptx");
   b.disabled = true;
   try {
-    const { exportPlatePptx } = await import("./pptx.js?v=28");
+    const { exportPlatePptx } = await import("./pptx.js?v=29");
     await exportPlatePptx(lastVector, plateName);
   } catch (e) {
     console.error(e);

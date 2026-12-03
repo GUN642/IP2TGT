@@ -3,6 +3,20 @@
 
 export const CHANGELOG = [
   {
+    version: 29,
+    date: "2026-12-03",
+    title: "Kleineres Planungsgebiet · nur Google-Luftbild · Hindernisfreiheit",
+    items: [
+      "Planungsgebiet deutlich kleiner: nur noch ±3 km um die Landezone(n); der Routenteil außerhalb wird bei Bedarf online ergänzt.",
+      "Deconfliction: gelb unter 100 m, rot unter 50 m.",
+      "Zügigerer Abflug: kurzes Abheben, Drehen auf den Abflugkurs schon im Steigen, kräftiger beschleunigen.",
+      "Nach dem Abheben läuft jede Maschine 20 s weiter und bleibt dann eingefroren stehen (wird nicht mehr ausgeblendet).",
+      "Neuer Anflug: Hubschrauber des vorherigen Anflugs werden vollständig entfernt.",
+      "Luftbilder ausschließlich von Google-Satellit (3D-Globus, Kartenauswahl und Approach Plate).",
+      "Landeanflug und Abflug halten mindestens 10 m Abstand über Hindernissen (Bäume, Masten, Gebäude); bei Hindernissen direkt an der LZ wird höher geschwebt und senkrecht abgestiegen.",
+    ],
+  },
+  {
     version: 28,
     date: "2026-12-03",
     title: "Rote Querstriche an großen Hubschraubern",

@@ -38,7 +38,7 @@ const STEPS = [
       <p>Im 3D-Anflug fliegen alle gleichzeitig, mit Callsign über dem Luftfahrzeug. Die Box <b>Verkehr</b> zeigt Abstand,
       Uhrzeit-Position und Höhe der anderen sowie den geringsten Abstand im ganzen Ablauf (⚠ auf der Zeitleiste).
       Mit <b>◎</b> in der Steuerleiste, <kbd>Tab</kbd> oder einem Klick in die Verkehrsbox wechselst du zu einer anderen
-      Maschine. 10 s nach dem Abheben wird eine Maschine ausgeblendet, die Kamera fährt zur Landezone.</p>`,
+      Maschine. 20 s nach dem Abheben wird eine Maschine eingefroren, die Kamera fährt zur Landezone.</p>`,
   },
   {
     title: "2 · Auf der Karte wählen",
@@ -107,7 +107,7 @@ const STEPS = [
         <li>Links die Strecke IP → TGT mit Distanzmarken, Kurs und Zeit, rechts das LZ-Detail mit Abständen zu Hindernissen.</li>
         <li>Die übrigen LZs vom selben IP sind gestrichelt eingezeichnet; Hubschraubersymbole maßstabsgetreu mit Chalk-Markierung.</li>
         <li>Leitungen, Masten und Hindernisse sind rot eingezeichnet.</li>
-        <li>Hintergrund oben umschaltbar: Luftbild (automatisch, Esri, Bing, Google, 3D-Globus), Topo oder OSM.</li>
+        <li>Hintergrund oben umschaltbar: Luftbild Google, 3D-Globus, Topo oder OSM.</li>
         <li>Export als <b>PowerPoint</b> (alles bearbeitbar), <b>PNG</b> oder <b>Drucken/PDF</b> (A4 quer).</li>
       </ul>`,
   },

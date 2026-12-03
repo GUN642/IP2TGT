@@ -26,7 +26,7 @@
       rel="stylesheet"
     />
     <link href="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
-    <link href="css/style.css?v=28" rel="stylesheet" />
+    <link href="css/style.css?v=29" rel="stylesheet" />
     <script src="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Cesium.js"></script>
   </head>
   <body>
@@ -53,7 +53,7 @@
         </div>
         <div>
           <h1>IP <span>→</span> TGT</h1>
-          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v28</button></p>
+          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v29</button></p>
         </div>
         <button id="tutBtn" class="icon-btn" title="Tutorial / Anleitung (?)" aria-label="Tutorial öffnen">?</button>
         <button id="panelClose" class="icon-btn" title="Panel einklappen (P)">⟨</button>
@@ -193,10 +193,7 @@
           <label class="field"
             ><span>Kartenhintergrund</span
             ><select id="plMap">
-              <option value="aerial">Luftbild (automatisch)</option>
-              <option value="esri">Luftbild Esri</option>
-              <option value="bing">Luftbild Bing (Cesium ion)</option>
-              <option value="google">Luftbild Google</option>
+              <option value="aerial">Luftbild Google</option>
               <option value="globe">Luftbild aus 3D-Globus (Aufnahme)</option>
               <option value="topo">Topografisch (OpenTopoMap)</option>
               <option value="osm">OpenStreetMap</option>
@@ -288,7 +285,7 @@
           <label class="field">
             <span>Geodaten-Quelle</span>
             <select id="source">
-              <option value="standard">Standard (ohne Schlüssel): Esri Luftbild + AWS Gelände + OSM-Gebäude</option>
+              <option value="standard">Standard: Google Luftbild + AWS Gelände + OSM-Gebäude</option>
               <option value="ion">Cesium ion: World Terrain + Luftbild + OSM Buildings</option>
               <option value="google">Google Photorealistic 3D Tiles (fotorealistisch)</option>
             </select>
@@ -296,9 +293,8 @@
           <div class="grid2">
             <label class="field">
               <span>Luftbild</span>
-              <select id="imagery">
-                <option value="esri">Esri World Imagery</option>
-                <option value="bing">Bing Maps Aerial (ion)</option>
+              <select id="imagery" disabled title="Ausschließlich Google-Satellitenbilder">
+                <option value="google">Google Satellit</option>
               </select>
             </label>
             <label class="field">
@@ -496,10 +492,7 @@
         <b class="plate-title">Target Approach Plate</b>
         <select id="plLzDlg" class="plate-map" title="Landezone" hidden></select>
         <select id="plMapDlg" class="plate-map" title="Kartenhintergrund">
-          <option value="aerial">Luftbild (auto)</option>
-          <option value="esri">Luftbild Esri</option>
-          <option value="bing">Luftbild Bing</option>
-          <option value="google">Luftbild Google</option>
+          <option value="aerial">Luftbild Google</option>
           <option value="globe">Luftbild 3D-Globus</option>
           <option value="topo">Topo</option>
           <option value="osm">OSM</option>
@@ -563,6 +556,6 @@
       </div>
     </dialog>
 
-    <script type="module" src="js/app.js?v=28"></script>
+    <script type="module" src="js/app.js?v=29"></script>
   </body>
 </html>
