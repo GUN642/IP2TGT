@@ -1,19 +1,20 @@
 // IP2TGT – Hauptanwendung: UI, Szenen-Setup, Kameras, Simulationsschleife.
 
-import * as geo from "./geo.js?v=21";
-import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=21";
-import { getHelicopterDef } from "./models.js?v=21";
-import { buildTrajectory, pathPoints, smoothGroundProfile, levelProfile } from "./flight.js?v=21";
-import { VisualMode } from "./nvg.js?v=21";
-import { Hud } from "./hud.js?v=21";
-import { mountCockpit, moveCockpit } from "./cockpit.js?v=21";
-import { createCapture } from "./capture.js?v=21";
-import { initTutorial } from "./tutorial.js?v=21";
-import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=21";
-import { loadObstacles, obstacleQuery } from "./obstacles.js?v=21";
-import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=21";
-import { renderPlate } from "./plate.js?v=21";
-import { bingTile, toCanvas, isBlankImage } from "./imagery.js?v=21";
+import * as geo from "./geo.js?v=22";
+import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=22";
+import { getHelicopterDef } from "./models.js?v=22";
+import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=22";
+import { VisualMode } from "./nvg.js?v=22";
+import { Hud } from "./hud.js?v=22";
+import { mountCockpit, moveCockpit } from "./cockpit.js?v=22";
+import { createCapture } from "./capture.js?v=22";
+import { initTutorial } from "./tutorial.js?v=22";
+import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=22";
+import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=22";
+import { loadObstacles, obstacleQuery } from "./obstacles.js?v=22";
+import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=22";
+import { renderPlate } from "./plate.js?v=22";
+import { bingTile, toCanvas, isBlankImage } from "./imagery.js?v=22";
 
 const Cesium = window.Cesium;
 const { NM, FT, KT } = geo;
@@ -81,8 +82,24 @@ const DEFAULTS = {
   trees: true,
   obstShow: true,
   forestHeight: 22,
+  lzs: null,
+  own: 0,
+  cockpitFrame: false,
+  labels: true,
+  plLzIdx: 0,
 };
 const cfg = Object.assign({}, DEFAULTS, store.get("cfg", {}));
+// Landezonen: jede mit Muster, Callsign, Zeit am IP, Bodenzeit und Abflugkurs (früher: eine LZ)
+const newLz = (o = {}) => ({ name: "", pos: "", heli: "CH53", cs: "", ipT: 0, ground: 60, dep: "", ...o });
+if (!Array.isArray(cfg.lzs) || !cfg.lzs.length)
+  cfg.lzs = [
+    newLz({ name: cfg.plLz || "LZ", pos: cfg.tgt, heli: cfg.heli, cs: cfg.plCallsign || "", dep: cfg.plDep ?? "" }),
+  ];
+cfg.lzs = cfg.lzs.map((l) => newLz(l));
+cfg.own = clampIdx(cfg.own);
+function clampIdx(i) {
+  return Math.min(Math.max(0, Math.round(+i || 0)), cfg.lzs.length - 1);
+}
 // Einmalige Umstellung bestehender Einstellungen auf Cesium ion (Token ist eingebaut)
 if ((cfg.cfgVersion || 0) < 2) {
   cfg.source = "ion";
@@ -114,6 +131,7 @@ const keys = { ion: userIonToken || DEFAULT_ION_TOKEN, google: store.get("google
   };
   let any = false;
   for (const [k, c] of Object.entries(map)) {
+    if (k === "tgt") continue;
     if (h.has(k)) {
       const v = h.get(k);
       cfg[c] = typeof DEFAULTS[c] === "number" ? parseFloat(v) : v;
@@ -121,6 +139,23 @@ const keys = { ion: userIonToken || DEFAULT_ION_TOKEN, google: store.get("google
     }
   }
   if (any && !h.has("ip") && h.has("crs")) cfg.approachMode = "course";
+  // Landezonen aus dem Link
+  if (h.has("lzs")) {
+    try {
+      const list = JSON.parse(h.get("lzs"));
+      if (Array.isArray(list) && list.length)
+        cfg.lzs = list.map((l) =>
+          newLz({ name: l.n, pos: l.p, heli: l.h, cs: l.c, ipT: +l.t || 0, ground: +l.g || 0, dep: l.d ?? "" }),
+        );
+      cfg.own = h.has("own") ? +h.get("own") : 0;
+    } catch (e) {
+      console.warn("Link: LZs", e);
+    }
+  } else if (h.has("tgt")) {
+    cfg.lzs = [newLz({ ...cfg.lzs[0], pos: h.get("tgt"), heli: h.get("heli") || cfg.lzs[0].heli })];
+    cfg.own = 0;
+  }
+  cfg.own = Math.min(Math.max(0, cfg.own | 0), cfg.lzs.length - 1);
 })();
 
 const saveCfg = () => store.set("cfg", cfg);
@@ -300,34 +335,73 @@ async function setupData() {
 
 let mission = null;
 
+const LZ_COLORS = ["#ff5c7a", "#5cc8ff", "#c38bff", "#ffd84d", "#7dff8a", "#ff9e5c", "#5cffe1", "#ff7de9"];
+const lzColor = (i) => LZ_COLORS[i % LZ_COLORS.length];
+const DEP_LEN = 3000; // dargestellte Abflugstrecke ab LZ (m)
+const HELI_NAMES = { CH53: "CH-53G", CH47: "CH-47F", H145: "H145M" };
+
 function readNumber(id, def) {
   const v = parseFloat($(id).value);
   return isFinite(v) ? v : def;
 }
 
+/** "1:30" -> 90 s, "2" -> 120 s (Minuten), "" -> def */
+function parseMinSec(str, def = 0) {
+  const s = String(str ?? "").trim().replace(",", ".");
+  if (!s) return def;
+  const m = s.match(/^([+-]?)(\d*):(\d{1,2})$/);
+  if (m) return (m[1] === "-" ? -1 : 1) * ((+m[2] || 0) * 60 + +m[3]);
+  const v = parseFloat(s);
+  return isFinite(v) ? v * 60 : def;
+}
+const fmtMinSec = (sec) => {
+  const neg = sec < 0;
+  sec = Math.round(Math.abs(sec));
+  return `${neg ? "-" : ""}${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+};
+
+/**
+ * Berechnet alle Anflüge (gemeinsamer IP, je LZ eigener Endanflug). Rückgabe: der eigene Anflug
+ * (Felder wie bisher) mit .legs = alle gültigen Anflüge und .ownIdx.
+ */
 function computeMission() {
-  const res = { ok: false };
-  const tgtStr = $("tgtInput").value.trim();
-  let tgt;
-  try {
-    tgt = geo.parseCoordinate(tgtStr);
-    $("tgtInput").classList.remove("err");
-    $("tgtInput").classList.add("ok");
-    $("tgtMeta").innerHTML = coordMeta(tgt);
-  } catch (e) {
-    $("tgtInput").classList.toggle("err", !!tgtStr);
-    $("tgtInput").classList.remove("ok");
-    $("tgtMeta").innerHTML = tgtStr ? `<span class="e">${e.message}</span>` : "";
+  const res = { ok: false, legs: [] };
+  const cards = [...document.querySelectorAll(".lz-card")];
+  let ref = null;
+  const tgts = cfg.lzs.map((lz, i) => {
+    const card = cards[i];
+    const inp = card?.querySelector(".lz-pos");
+    const meta = card?.querySelector(".lz-meta");
+    const str = (lz.pos || "").trim();
+    try {
+      const c = geo.parseCoordinate(str, ref ? geo.toMgrs(ref.lat, ref.lon) : undefined);
+      ref = ref || c;
+      inp?.classList.remove("err");
+      inp?.classList.add("ok");
+      if (meta) meta.innerHTML = coordMeta(c);
+      return c;
+    } catch (e) {
+      inp?.classList.toggle("err", !!str);
+      inp?.classList.remove("ok");
+      if (meta)
+        meta.innerHTML = str ? `<span class="e">${e.message}</span>` : `<span>Koordinate eingeben oder auf der Karte wählen</span>`;
+      card?.querySelector(".lz-sum")?.replaceChildren();
+      return null;
+    }
+  });
+  const ownTgt = tgts[cfg.own];
+  if (!ownTgt) {
     $("summary").innerHTML = "";
-    res.error = "Landezone: " + e.message;
+    res.error = `Landezone ${cfg.own + 1} (eigene): ${cfg.lzs[cfg.own].pos ? "Koordinate prüfen" : "bitte eingeben"}.`;
     return res;
   }
-  const variation = geo.magneticDeclination(tgt.lat, tgt.lon);
-  let ip, courseTrue, dist;
+  const leadIdx = tgts.findIndex(Boolean);
+  const lead = tgts[leadIdx];
+  let ip;
   if (cfg.approachMode === "ip") {
     const ipStr = $("ipInput").value.trim();
     try {
-      ip = geo.parseCoordinate(ipStr, geo.toMgrs(tgt.lat, tgt.lon));
+      ip = geo.parseCoordinate(ipStr, geo.toMgrs(lead.lat, lead.lon));
       $("ipInput").classList.remove("err");
       $("ipInput").classList.add("ok");
       $("ipMeta").innerHTML = coordMeta(ip);
@@ -341,69 +415,125 @@ function computeMission() {
       res.error = ipStr ? "IP: " + e.message : "Bitte IP eingeben oder Kurs & Distanz wählen.";
       return res;
     }
-    const inv = geo.inverse(ip.lat, ip.lon, tgt.lat, tgt.lon);
-    courseTrue = inv.course1;
-    dist = inv.distance;
   } else {
+    // IP aus Kurs und Entfernung zur ersten LZ
+    const varL = geo.magneticDeclination(lead.lat, lead.lon);
     const c = readNumber("courseInput", 0);
-    courseTrue = geo.norm360(cfg.courseRef === "mag" ? c + variation : c);
-    const d = readNumber("distInput", 5);
-    dist = d * (cfg.distUnit === "km" ? 1000 : NM);
-    const p = geo.direct(tgt.lat, tgt.lon, courseTrue + 180, dist);
+    const crs = geo.norm360(cfg.courseRef === "mag" ? c + varL : c);
+    const d = readNumber("distInput", 5) * (cfg.distUnit === "km" ? 1000 : NM);
+    const p = geo.direct(lead.lat, lead.lon, crs + 180, d);
     ip = { lat: p.lat, lon: p.lon, type: "DERIVED" };
     $("ipDerived").innerHTML =
-      `IP (berechnet): <b>${geo.toMgrs(ip.lat, ip.lon)}</b><br>${geo.formatDDM(ip.lat, ip.lon)}`;
-  }
-  if (dist < 300) {
-    res.error = "IP und TGT liegen zu nah beieinander (< 300 m).";
-    $("summary").innerHTML = `<span class="chip" style="color:var(--danger)">${res.error}</span>`;
-    return res;
-  }
-  if (dist > 150000) {
-    res.error = "Entfernung IP–TGT > 80 NM – bitte prüfen.";
-    $("summary").innerHTML = `<span class="chip" style="color:var(--danger)">${res.error}</span>`;
-    return res;
+      `IP (berechnet, Kurs/Distanz zu LZ ${leadIdx + 1}): <b>${geo.toMgrs(ip.lat, ip.lon)}</b><br>${geo.formatDDM(ip.lat, ip.lon)}`;
   }
 
-  const leadIn = Math.max(0, readNumber("leadIn", 0.5)) * UNIT().f;
-  const start = leadIn > 1 ? geo.direct(ip.lat, ip.lon, courseTrue + 180, leadIn) : { lat: ip.lat, lon: ip.lon };
-  const inv2 = geo.inverse(start.lat, start.lon, tgt.lat, tgt.lon);
+  const leadIn0 = Math.max(0, readNumber("leadIn", 0.5)) * UNIT().f;
   const gs = readNumber("gsNum", 80) * KT;
-  const decel = Math.min(readNumber("decel", 0.5) * UNIT().f, dist * 0.9);
-  const ete = (dist - decel) / gs + (2 * decel) / gs;
-  const courseMag = geo.norm360(courseTrue - variation);
+  const decelIn = readNumber("decel", 0.5) * UNIT().f;
+  const agl = readNumber("aglNum", 100) * FT;
+  const hoverH = readNumber("hoverH", 10) * FT;
+  const descRate = readNumber("descRate", 2) * FT;
+  // Einflug zum IP: alle auf dem Kurs der ersten LZ (gemeinsamer Anflugweg bis zum IP)
+  const ingress = geo.inverse(ip.lat, ip.lon, lead.lat, lead.lon).course1;
+  const ipTs = cfg.lzs.map((lz) => +lz.ipT || 0);
+  const t0 = Math.min(...ipTs.filter((_, i) => tgts[i]));
+  const ds = 50;
+
+  for (let i = 0; i < cfg.lzs.length; i++) {
+    const tgt = tgts[i];
+    if (!tgt) continue;
+    const lz = cfg.lzs[i];
+    const card = cards[i];
+    const inv = geo.inverse(ip.lat, ip.lon, tgt.lat, tgt.lon);
+    const dist = inv.distance;
+    const variation = geo.magneticDeclination(tgt.lat, tgt.lon);
+    const sum = card?.querySelector(".lz-sum");
+    let err = "";
+    if (dist < 300) err = "IP und LZ liegen zu nah beieinander (< 300 m).";
+    else if (dist > 150000) err = "Entfernung IP–LZ > 80 NM – bitte prüfen.";
+    if (err) {
+      if (sum) sum.innerHTML = `<span class="e">${err}</span>`;
+      if (i === cfg.own) {
+        res.error = err;
+        $("summary").innerHTML = `<span class="chip" style="color:var(--danger)">${err}</span>`;
+        return res;
+      }
+      continue;
+    }
+    const courseTrue = inv.course1;
+    const courseMag = geo.norm360(courseTrue - variation);
+    const ipT = ipTs[i];
+    const leadIn = leadIn0 + (ipT - t0) * gs;
+    const start = leadIn > 1 ? geo.direct(ip.lat, ip.lon, ingress + 180, leadIn) : { lat: ip.lat, lon: ip.lon };
+    const vstart = leadIn > 1 ? geo.direct(ip.lat, ip.lon, courseTrue + 180, leadIn) : { lat: ip.lat, lon: ip.lon };
+    const inv2 = geo.inverse(vstart.lat, vstart.lon, tgt.lat, tgt.lon);
+    const decel = Math.min(decelIn, dist * 0.9);
+    const ete = (dist - decel) / gs + (2 * decel) / gs;
+    const depIn = parseFloat(lz.dep);
+    const depMag = isFinite(depIn) ? geo.norm360(depIn) : courseMag;
+    const depTrue = geo.norm360(depMag + variation);
+    const ground = Math.max(0, +lz.ground || 0);
+    const tLz = ipT - t0 + ete + 3 + Math.max(3, (hoverH / descRate) * 1.4);
+    const depEnd = geo.direct(tgt.lat, tgt.lon, depTrue, DEP_LEN);
+    const leg = {
+      ok: true,
+      i,
+      tgt,
+      ip,
+      start: vstart,
+      pathStart: start,
+      ingress,
+      courseTrue,
+      courseMag,
+      variation,
+      dist,
+      leadIn,
+      courseStart: inv2.course1,
+      length: inv2.distance,
+      gs,
+      decel,
+      agl,
+      hoverH,
+      descRate,
+      ete,
+      ipT: ipT - t0,
+      ground,
+      depMag,
+      depTrue,
+      depEnd,
+      heli: lz.heli,
+      cs: (lz.cs || "").trim(),
+      name: (lz.name || "").trim() || `LZ ${i + 1}`,
+      color: lzColor(i),
+      tLz,
+      path: makePath([start, ip, tgt], ds, turnRadius(gs)),
+    };
+    res.legs.push(leg);
+    if (sum)
+      sum.innerHTML =
+        `<b>${geo.fmtCourse(courseMag)}°M</b> · ${(dist / UNIT().f).toFixed(2)} ${UNIT().lbl} · ETE ${geo.fmtTime(ete)}` +
+        `<br>IP +${fmtMinSec(ipT - t0)} → LZ +${fmtMinSec(tLz)} → DEP +${fmtMinSec(tLz + ground)} · Abflug ${geo.fmtCourse(depMag)}°M`;
+  }
+  const own = res.legs.find((l) => l.i === cfg.own);
+  Object.assign(res, own, { ok: true, legs: res.legs, ownIdx: cfg.own });
 
   $("summary").innerHTML = [
-    `<span class="chip"><label>KURS</label>${geo.fmtCourse(courseMag)}°M · ${geo.fmtCourse(courseTrue)}°T</span>`,
+    `<span class="chip"><label>KURS</label>${geo.fmtCourse(own.courseMag)}°M · ${geo.fmtCourse(own.courseTrue)}°T</span>`,
     cfg.distUnit === "km"
-      ? `<span class="chip"><label>DIST</label>${(dist / 1000).toFixed(2)} km · ${(dist / NM).toFixed(2)} NM</span>`
-      : `<span class="chip"><label>DIST</label>${(dist / NM).toFixed(2)} NM · ${(dist / 1000).toFixed(2)} km</span>`,
-    `<span class="chip"><label>ETE</label>${geo.fmtTime(ete)}</span>`,
-    `<span class="chip"><label>VAR</label>${Math.abs(variation).toFixed(1)}°${variation >= 0 ? "E" : "W"}</span>`,
+      ? `<span class="chip"><label>DIST</label>${(own.dist / 1000).toFixed(2)} km · ${(own.dist / NM).toFixed(2)} NM</span>`
+      : `<span class="chip"><label>DIST</label>${(own.dist / NM).toFixed(2)} NM · ${(own.dist / 1000).toFixed(2)} km</span>`,
+    `<span class="chip"><label>ETE</label>${geo.fmtTime(own.ete)}</span>`,
+    `<span class="chip"><label>VAR</label>${Math.abs(own.variation).toFixed(1)}°${own.variation >= 0 ? "E" : "W"}</span>`,
     `<span class="chip" id="elevChip"><label>LZ ELEV</label>…</span>`,
+    res.legs.length > 1 ? `<span class="chip"><label>EIGENE</label>${escapeHtml(own.cs || own.name)}</span>` : "",
   ].join("");
-  updateElevation(tgt);
-
-  Object.assign(res, {
-    ok: true,
-    tgt,
-    ip,
-    start,
-    courseTrue,
-    courseMag,
-    variation,
-    dist,
-    leadIn,
-    courseStart: inv2.course1,
-    length: inv2.distance,
-    gs,
-    decel,
-    agl: readNumber("aglNum", 100) * FT,
-    hoverH: readNumber("hoverH", 10) * FT,
-    descRate: readNumber("descRate", 2) * FT,
-  });
+  updateElevation(own.tgt);
+  refreshPlateLzSelect(res.legs);
   return res;
 }
+
+const escapeHtml = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 let elevSeq = 0;
 async function updateElevation(tgt) {
@@ -430,6 +560,120 @@ function coordMeta(c) {
   const mg = geo.toMgrs(c.lat, c.lon);
   if (c.type === "MGRS") return `<b>${mg}</b> · ${geo.formatDDM(c.lat, c.lon)}`;
   return `<b>${geo.formatDDM(c.lat, c.lon)}</b> · ${mg}`;
+}
+
+// ---------------------------------------------------------------------------
+// Landezonen-Karten im Panel
+// ---------------------------------------------------------------------------
+
+const ICON_MAP = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg>`;
+const ICON_GPS = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>`;
+
+function renderLzCards() {
+  const n = cfg.lzs.length;
+  $("lzList").innerHTML = cfg.lzs
+    .map(
+      (lz, i) => `
+    <div class="lz-card${i === cfg.own ? " own" : ""}" data-i="${i}" style="--lzc:${lzColor(i)}">
+      <div class="lz-head">
+        <span class="lz-badge">${i + 1}</span>
+        <input class="lz-name" type="text" spellcheck="false" placeholder="LZ-Name (z. B. LZ EAGLE)" value="${escapeHtml(lz.name)}" />
+        <button type="button" class="icon-btn lz-own${i === cfg.own ? " on" : ""}" title="Eigenes Luftfahrzeug: Cockpit, HUD und Telemetrie">${i === cfg.own ? "★ Eigene" : "☆"}</button>
+        ${n > 1 ? `<button type="button" class="icon-btn lz-del" title="LZ entfernen" aria-label="LZ ${i + 1} entfernen">✕</button>` : ""}
+      </div>
+      <div class="coord-input">
+        <input class="lz-pos" type="text" spellcheck="false" autocomplete="off" value="${escapeHtml(lz.pos)}"
+          placeholder="MGRS oder Lat/Lon, z. B. 32U NB 20005 62607" />
+        <button type="button" class="icon-btn lz-pick" title="Auf Karte wählen">${ICON_MAP}</button>
+        <button type="button" class="icon-btn lz-gps" title="Aktuelle Position übernehmen (GPS)">${ICON_GPS}</button>
+      </div>
+      <div class="coord-meta lz-meta"></div>
+      <div class="lz-grid">
+        <label class="field w3"><span>Muster</span><select class="lz-heli">
+          ${Object.entries(HELI_NAMES)
+            .map(([k, v]) => `<option value="${k}"${lz.heli === k ? " selected" : ""}>${v}</option>`)
+            .join("")}
+        </select></label>
+        <label class="field w3"><span>Callsign</span><input class="lz-cs" type="text" spellcheck="false" placeholder="z. B. HAWK 1${i + 1}" value="${escapeHtml(lz.cs)}" /></label>
+        <label class="field w2"><span title="Zeit am IP relativ zum ersten Luftfahrzeug">IP-Zeit +m:ss</span><input class="lz-ipt" type="text" inputmode="decimal" placeholder="0:00" value="${lz.ipT ? fmtMinSec(lz.ipT) : ""}" /></label>
+        <label class="field w2"><span title="Zeit am Boden in der LZ">Bodenzeit m:ss</span><input class="lz-gnd" type="text" inputmode="decimal" placeholder="0:00" value="${fmtMinSec(lz.ground)}" /></label>
+        <label class="field w2"><span title="Abflugkurs nach der Bodenzeit (leer = wie Anflug)">Abflug °M</span><input class="lz-dep" type="number" min="0" max="360" step="1" placeholder="= Anflug" value="${escapeHtml(lz.dep)}" /></label>
+      </div>
+      <div class="lz-sum"></div>
+    </div>`,
+    )
+    .join("");
+  $("lzCount").textContent = n > 1 ? `${n} LZs` : "";
+}
+
+function bindLzCards() {
+  const list = $("lzList");
+  const idxOf = (el) => +el.closest(".lz-card").dataset.i;
+  list.addEventListener("input", (e) => {
+    const t = e.target;
+    const card = t.closest(".lz-card");
+    if (!card) return;
+    const lz = cfg.lzs[idxOf(t)];
+    if (t.classList.contains("lz-name")) lz.name = t.value;
+    else if (t.classList.contains("lz-pos")) lz.pos = t.value;
+    else if (t.classList.contains("lz-cs")) lz.cs = t.value;
+    else if (t.classList.contains("lz-heli")) lz.heli = t.value;
+    else if (t.classList.contains("lz-ipt")) lz.ipT = parseMinSec(t.value, 0);
+    else if (t.classList.contains("lz-gnd")) lz.ground = Math.max(0, parseMinSec(t.value, 0));
+    else if (t.classList.contains("lz-dep")) lz.dep = t.value;
+    if (t.classList.contains("lz-heli") && idxOf(t) === cfg.own) cfg.heli = t.value;
+    onMissionInput();
+  });
+  // Zeitfelder nach Verlassen einheitlich als m:ss anzeigen
+  list.addEventListener(
+    "blur",
+    (e) => {
+      const t = e.target;
+      if (!t.classList?.contains("lz-ipt") && !t.classList?.contains("lz-gnd")) return;
+      const lz = cfg.lzs[idxOf(t)];
+      t.value = t.classList.contains("lz-ipt") ? (lz.ipT ? fmtMinSec(lz.ipT) : "") : fmtMinSec(lz.ground);
+    },
+    true,
+  );
+  list.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const i = idxOf(b);
+    if (b.classList.contains("lz-own")) {
+      cfg.own = i;
+      cfg.heli = cfg.lzs[i].heli;
+      refreshLzCards();
+    } else if (b.classList.contains("lz-del")) {
+      const lz = cfg.lzs[i];
+      if ((lz.pos || lz.cs) && !confirm(`${lz.name || "LZ " + (i + 1)} entfernen?`)) return;
+      cfg.lzs.splice(i, 1);
+      if (cfg.own >= i && cfg.own > 0) cfg.own--;
+      cfg.own = clampIdx(cfg.own);
+      refreshLzCards();
+    } else if (b.classList.contains("lz-pick")) pickOnMap("tgt", false, i);
+    else if (b.classList.contains("lz-gps")) useGpsFor("tgt", b, i);
+  });
+  $("lzAdd").addEventListener("click", () => {
+    const prev = cfg.lzs[cfg.lzs.length - 1];
+    // Callsign hochzählen (HAWK 11 -> HAWK 12), IP-Zeit +30 s, Muster wie zuvor
+    const cs = (prev.cs || "").replace(/(\d+)\s*$/, (d) => String(+d + 1).padStart(d.length, "0"));
+    cfg.lzs.push(
+      newLz({ heli: prev.heli, cs: cs !== prev.cs ? cs : "", ipT: (+prev.ipT || 0) + 30, ground: prev.ground, name: "" }),
+    );
+    refreshLzCards();
+    const cards = document.querySelectorAll(".lz-card");
+    const last = cards[cards.length - 1];
+    last?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    last?.querySelector(".lz-pos")?.focus();
+  });
+}
+
+function refreshLzCards() {
+  renderLzCards();
+  saveCfg();
+  if (sim.traj) exitSim();
+  mission = computeMission();
+  drawRoute(mission);
 }
 
 // ---------------------------------------------------------------------------
@@ -460,57 +704,60 @@ function drawRoute(m) {
     disableDepthTestDistance: Number.POSITIVE_INFINITY,
     showBackground: false,
   });
-  const cTgt = Cesium.Color.fromCssColorString("#ff5c7a");
+  const point = (color) => ({
+    pixelSize: 9,
+    color,
+    outlineColor: Cesium.Color.BLACK,
+    outlineWidth: 2,
+    heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+    disableDepthTestDistance: Number.POSITIVE_INFINITY,
+  });
   const cIp = Cesium.Color.fromCssColorString("#ffb347");
-  const cRoute = Cesium.Color.fromCssColorString("#42e3a0");
-  add({
-    polyline: {
-      positions: [pos(m.start), pos(m.ip), pos(m.tgt)],
-      clampToGround: true,
-      width: 3,
-      material: new Cesium.PolylineDashMaterialProperty({ color: cRoute.withAlpha(0.9), dashLength: 24 }),
-    },
-  });
-  // LZ-Kreis (Radius 25 m)
-  const ring = [];
-  for (let a = 0; a <= 360; a += 10) {
-    const p = geo.direct(m.tgt.lat, m.tgt.lon, a, 25);
-    ring.push(pos(p));
+  const multi = m.legs.length > 1;
+  for (const leg of m.legs) {
+    const own = leg.i === m.ownIdx;
+    const c = Cesium.Color.fromCssColorString(leg.color);
+    const cRoute = multi ? c : Cesium.Color.fromCssColorString("#42e3a0");
+    // Anflugweg (mit Kurve am IP), dann Abflug
+    const pts = leg.path.pts.filter((_, k, a) => k % 4 === 0 || k === a.length - 1).map(pos);
+    add({
+      polyline: {
+        positions: pts,
+        clampToGround: true,
+        width: own ? 3.5 : 2.5,
+        material: new Cesium.PolylineDashMaterialProperty({ color: cRoute.withAlpha(0.9), dashLength: 24 }),
+      },
+    });
+    add({
+      polyline: {
+        positions: [pos(leg.tgt), pos(geo.direct(leg.tgt.lat, leg.tgt.lon, leg.depTrue, 1500))],
+        clampToGround: true,
+        width: 2,
+        material: new Cesium.PolylineDashMaterialProperty({ color: cRoute.withAlpha(0.6), dashLength: 10 }),
+      },
+    });
+    // LZ-Kreis (Radius 25 m)
+    const ring = [];
+    for (let a = 0; a <= 360; a += 10) ring.push(pos(geo.direct(leg.tgt.lat, leg.tgt.lon, a, 25)));
+    add({ polyline: { positions: ring, clampToGround: true, width: 3, material: c } });
+    add({
+      name: "marker",
+      position: pos(leg.tgt),
+      point: point(c),
+      label: labelStyle(multi ? `${leg.name}${leg.cs ? "\n" + leg.cs : ""}` : "LZ", c),
+    });
   }
-  add({ polyline: { positions: ring, clampToGround: true, width: 3, material: cTgt } });
-  add({
-    name: "marker",
-    position: pos(m.tgt),
-    point: {
-      pixelSize: 9,
-      color: cTgt,
-      outlineColor: Cesium.Color.BLACK,
-      outlineWidth: 2,
-      heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-      disableDepthTestDistance: Number.POSITIVE_INFINITY,
-    },
-    label: labelStyle("LZ", cTgt),
-  });
-  add({
-    name: "marker",
-    position: pos(m.ip),
-    point: {
-      pixelSize: 9,
-      color: cIp,
-      outlineColor: Cesium.Color.BLACK,
-      outlineWidth: 2,
-      heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-      disableDepthTestDistance: Number.POSITIVE_INFINITY,
-    },
-    label: labelStyle("IP", cIp),
-  });
+  add({ name: "marker", position: pos(m.ip), point: point(cIp), label: labelStyle("IP", cIp) });
 }
 
 function flyToOverview(m, duration = 1.6) {
   if (!m || !m.ok) return;
-  // Mittelpunkt der Route, Radius = halbe Länge; Panel links berücksichtigen
-  const mid = geo.direct(m.start.lat, m.start.lon, m.courseStart, m.length / 2);
-  const radius = Math.max(m.length / 2, 600);
+  // Mittelpunkt aller Anflüge, Radius = größter Abstand; Panel links berücksichtigen
+  const all = m.legs.flatMap((l) => [l.pathStart, l.ip, l.tgt]);
+  const la = all.map((p) => p.lat),
+    lo = all.map((p) => p.lon);
+  const mid = { lat: (Math.min(...la) + Math.max(...la)) / 2, lon: (Math.min(...lo) + Math.max(...lo)) / 2 };
+  const radius = Math.max(600, ...all.map((p) => geo.inverse(mid.lat, mid.lon, p.lat, p.lon).distance));
   const center = Cesium.Cartesian3.fromDegrees(mid.lon, mid.lat, 300);
   const w = scene.canvas.clientWidth || 1,
     h = scene.canvas.clientHeight || 1;
@@ -539,11 +786,19 @@ function onMissionInput() {
     mission = computeMission();
     if (!sim.traj) drawRoute(mission);
     saveInputs();
+    renderAreaList();
   }, 250);
 }
 
+/** Cockpitrahmen nur auf Wunsch – ohne Rahmen ist die Sicht nach vorn und unten frei */
+function applyCockpitFrame() {
+  document.body.classList.toggle("frame-on", !!cfg.cockpitFrame);
+  if (cfg.cockpitFrame && heli) mountCockpit($("cockpit"), heli.def.cockpitStyle);
+  else $("cockpit").innerHTML = "";
+}
+
 function saveInputs() {
-  cfg.tgt = $("tgtInput").value;
+  cfg.tgt = cfg.lzs[0]?.pos || "";
   cfg.ip = $("ipInput").value;
   cfg.course = readNumber("courseInput", cfg.course);
   cfg.dist = readNumber("distInput", cfg.dist);
@@ -555,7 +810,7 @@ function saveInputs() {
   cfg.descRate = readNumber("descRate", cfg.descRate);
   cfg.obstacles = $("obstacles").checked;
   cfg.forestHeight = readNumber("forestHeight", cfg.forestHeight);
-  for (const k of ["plLz", "plCallsign", "plSequence", "plAlternate", "plDep", "plRemarks"]) cfg[k] = $(k).value;
+  for (const k of ["plSequence", "plAlternate", "plRemarks"]) cfg[k] = $(k).value;
   cfg.plDiameter = readNumber("plDiameter", cfg.plDiameter);
   saveCfg();
 }
@@ -564,25 +819,10 @@ function saveInputs() {
 // Hubschrauber (3 Modelle: Rumpf + Rotoren)
 // ---------------------------------------------------------------------------
 
-let heli = null;
-let heliLoading = null;
+let heli = null; // eigenes Luftfahrzeug (Modelle + Definition)
+const pool = {}; // Muster -> [Promise<Modellsatz>] (wiederverwendet zwischen Starts)
 
-function ensureHeli(type) {
-  if (heli && heli.type === type) return Promise.resolve(heli);
-  if (heliLoading && heliLoading.type === type) return heliLoading.promise;
-  const promise = loadHeli(type).finally(() => {
-    if (heliLoading && heliLoading.promise === promise) heliLoading = null;
-  });
-  heliLoading = { type, promise };
-  return promise;
-}
-
-async function loadHeli(type) {
-  if (heliLoading && heliLoading.type !== type) await heliLoading.promise.catch(() => {});
-  if (heli) {
-    heli.models.forEach((m) => scene.primitives.remove(m));
-    heli = null;
-  }
+async function createAircraft(type) {
   const def = getHelicopterDef(type);
   const load = (glb, shadows = Cesium.ShadowMode.ENABLED) =>
     Cesium.Model.fromGltfAsync({
@@ -596,10 +836,58 @@ async function loadHeli(type) {
   // Rotoren werfen keinen Schatten (die transparente Rotorscheibe würde sonst eine volle Scheibe abbilden)
   const rotors = await Promise.all(def.rotors.map((r) => load(r.glb, Cesium.ShadowMode.DISABLED)));
   [body, ...rotors].forEach((m) => scene.primitives.add(m));
-  heli = { type, def, body, rotors, models: [body, ...rotors] };
-  sim.orbit.range = chaseRange();
-  mountCockpit($("cockpit"), def.cockpitStyle);
-  return heli;
+  return { type, def, body, rotors, models: [body, ...rotors] };
+}
+
+function acquire(type, k = 0) {
+  pool[type] = pool[type] || [];
+  if (!pool[type][k]) {
+    pool[type][k] = createAircraft(type);
+    pool[type][k].catch(() => (pool[type][k] = null));
+  }
+  return pool[type][k];
+}
+const ensureHeli = (type) => acquire(type, 0);
+
+async function allPooled() {
+  return (await Promise.all(Object.values(pool).flat().filter(Boolean).map((p) => p.catch(() => null)))).filter(Boolean);
+}
+async function hideAllAircraft() {
+  (await allPooled()).forEach((a) => a.models.forEach((m) => (m.show = false)));
+}
+
+/** Modellsätze für alle Anflüge bereitstellen (gleiches Muster mehrfach = mehrere Instanzen) */
+async function setupFleet(legs) {
+  const count = {};
+  const objs = [];
+  for (const leg of legs) {
+    const k = (count[leg.heli] = (count[leg.heli] ?? -1) + 1);
+    objs.push(await acquire(leg.heli, k));
+  }
+  await hideAllAircraft();
+  return objs;
+}
+
+// Beschriftung über den Luftfahrzeugen (Callsign, Muster, Ziel-LZ)
+const labelColl = scene.primitives.add(new Cesium.LabelCollection({ scene }));
+function makeLabel(leg, def) {
+  return labelColl.add({
+    text: `${leg.cs || leg.name}\n${def.name.split(" ")[0]} → ${leg.name}`,
+    font: '700 14px "JetBrains Mono", monospace',
+    fillColor: Cesium.Color.fromCssColorString(leg.color),
+    outlineColor: Cesium.Color.BLACK,
+    outlineWidth: 3,
+    style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+    showBackground: true,
+    backgroundColor: new Cesium.Color(0, 0, 0, 0.5),
+    backgroundPadding: new Cesium.Cartesian2(7, 4),
+    verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+    horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
+    pixelOffset: new Cesium.Cartesian2(0, -6),
+    disableDepthTestDistance: Number.POSITIVE_INFINITY,
+    scaleByDistance: new Cesium.NearFarScalar(300, 1, 12000, 0.65),
+    show: false,
+  });
 }
 
 const scratch = {
@@ -620,7 +908,7 @@ function bodyRotation(headingDeg, pitchDeg, rollDeg) {
   return Cesium.Matrix3.multiply(r, Rx, r);
 }
 
-function updateHeliMatrices(st, simT) {
+function updateHeliMatrices(ac, st, simT) {
   const pos = Cesium.Cartesian3.fromDegrees(st.lon, st.lat, st.alt);
   const enu = Cesium.Transforms.eastNorthUpToFixedFrame(pos, undefined, scratch.enu);
   const R = bodyRotation(st.heading, st.pitch, st.roll);
@@ -629,9 +917,9 @@ function updateHeliMatrices(st, simT) {
     Cesium.Matrix4.fromRotationTranslation(R, Cesium.Cartesian3.ZERO),
     scratch.body,
   );
-  if (!heli) return { pos, body };
-  heli.body.modelMatrix = body;
-  heli.def.rotors.forEach((r, i) => {
+  if (!ac) return { pos, body };
+  ac.body.modelMatrix = body;
+  ac.def.rotors.forEach((r, i) => {
     const omega = (r.rpm / 60) * 2 * Math.PI * r.dir;
     let local = Cesium.Matrix3.IDENTITY;
     if (r.axis === "z") {
@@ -648,9 +936,9 @@ function updateHeliMatrices(st, simT) {
       );
     }
     const hubM = Cesium.Matrix4.fromRotationTranslation(local, Cesium.Cartesian3.fromArray(r.hub));
-    heli.rotors[i].modelMatrix = Cesium.Matrix4.multiply(body, hubM, new Cesium.Matrix4());
+    ac.rotors[i].modelMatrix = Cesium.Matrix4.multiply(body, hubM, new Cesium.Matrix4());
   });
-  return { pos, body };
+  return { pos, body: body.clone ? Cesium.Matrix4.clone(body) : body };
 }
 
 // ---------------------------------------------------------------------------
@@ -682,11 +970,14 @@ const sim = {
 };
 
 function excludes() {
-  return heli ? heli.models : [];
+  return (sim.fleet || []).flatMap((ac) => ac.obj.models);
 }
 
+/**
+ * Bodenhöhen (Höhensystem der Szene) + Hindernishöhen für beliebige Punkte aller Anflüge.
+ * m = eigener Anflug (mit .legs); Punkte mit p.lz = Landezone (Oberfläche exakt bestimmen).
+ */
 async function sampleGroundForMission(m, pts, onStatus) {
-  // Bodenhöhen im Höhensystem der Szene + Hindernisse
   const wantTrees = cfg.trees && data.source !== "google"; // Google 3D Tiles enthalten Bewuchs bereits
   // OSM-Daten sofort parallel anfordern – Gelände wird währenddessen abgetastet
   prefetchOsm(m, {
@@ -717,7 +1008,9 @@ async function sampleGroundForMission(m, pts, onStatus) {
       onStatus("OSM-Gebäude entlang der Route …");
       try {
         const gN = N;
-        const fps = await buildingFootprints(m, onStatus, (p) => sampleTerrarium(p, 14).then((h) => h.map((x) => x + gN)));
+        const fps = await buildingFootprints(m.legs, onStatus, (p) =>
+          sampleTerrarium(p, 14).then((h) => h.map((x) => x + gN)),
+        );
         obstacles = obstacleHeights(pts, fps);
       } catch (e) {
         console.warn("Overpass-Gebäude", e);
@@ -743,7 +1036,7 @@ async function sampleGroundForMission(m, pts, onStatus) {
     onStatus("Google 3D Tiles – Oberfläche entlang der Route (kann etwas dauern) …");
     try {
       const step = Math.max(1, Math.round(pts.length / 500));
-      const idx = pts.map((_, i) => i).filter((i) => i % step === 0 || i === pts.length - 1);
+      const idx = pts.map((_, i) => i).filter((i) => i % step === 0 || i === pts.length - 1 || pts[i].lz);
       const sub = idx.map((i) => Cesium.Cartographic.fromDegrees(pts[i].lon, pts[i].lat));
       const res = await withTimeout(scene.sampleHeightMostDetailed(sub, excludes()), 90000);
       const diffs = [];
@@ -760,9 +1053,10 @@ async function sampleGroundForMission(m, pts, onStatus) {
           else ground[j] = Math.min(ground[j], c.height);
         }
       });
-      // LZ selbst: tatsächliche Oberfläche
-      const last = res[res.length - 1];
-      if (last && isFinite(last.height)) ground[pts.length - 1] = last.height;
+      // Landezonen selbst: tatsächliche Oberfläche
+      res.forEach((c, k) => {
+        if (pts[idx[k]].lz && c && isFinite(c.height)) ground[idx[k]] = c.height;
+      });
     } catch (e) {
       console.warn("Google-Höhen", e);
       toast("3D-Tiles-Höhen nicht vollständig verfügbar – Geländemodell wird verwendet.", true);
@@ -770,7 +1064,7 @@ async function sampleGroundForMission(m, pts, onStatus) {
   } else if (cfg.buildings || cfg.obstacles) {
     // Standard: OSM-Gebäude via Overpass
     try {
-      await loadStandardBuildings(m, onStatus);
+      await loadStandardBuildings(m.legs, onStatus);
       if (cfg.obstacles && data.osmFootprints.length) {
         obstacles = obstacleHeights(pts, data.osmFootprints);
       }
@@ -796,14 +1090,37 @@ async function sampleGroundForMission(m, pts, onStatus) {
 }
 
 let obstKey = null;
-const obstBaseKey = (m, trees, obstacles = cfg.obstShow) =>
-  [m.start.lat, m.start.lon, m.tgt.lat, m.tgt.lon, trees, obstacles, cfg.forestHeight].map(String).join(",");
+const otherLegs = (m) => (m.legs || []).filter((l) => l.i !== m.i);
+const extraOf = (m) => otherLegs(m).map((l) => ({ start: l.start, tgt: l.tgt }));
+const obstBaseKey = (m, trees, obstacles = cfg.obstShow, extra = true) =>
+  [m.start.lat, m.start.lon, m.tgt.lat, m.tgt.lon, trees, obstacles, cfg.forestHeight]
+    .concat(extra ? extraOf(m).flatMap((e) => [e.tgt.lat.toFixed(5), e.tgt.lon.toFixed(5)]) : [])
+    .map(String)
+    .join(",");
+
+// Benötigtes Gebiet (s, w, n, e) für alle Anflüge inkl. Hindernis-Korridor
+function neededBox(legs, margin = 2000) {
+  const pts = legs.flatMap((l) => [l.pathStart, l.start, l.ip, l.tgt, l.depEnd].filter(Boolean));
+  const la = pts.map((p) => p.lat),
+    lo = pts.map((p) => p.lon);
+  const dLat = margin / 111320,
+    dLon = margin / (111320 * Math.cos((la[0] * Math.PI) / 180));
+  return [Math.min(...la) - dLat, Math.min(...lo) - dLon, Math.max(...la) + dLat, Math.max(...lo) + dLon];
+}
+const areaFor = (legs) => findArea(neededBox(legs));
 
 /** Startet die Overpass-Abfragen sofort (Ergebnis wird geteilt/zwischengespeichert) */
 function prefetchOsm(m, { buildings = true, obstacles = true, trees = cfg.trees } = {}) {
+  const legs = m.legs || [m];
+  const area = areaFor(legs);
   const quiet = (p) => p.catch(() => {});
-  if (buildings) quiet(overpassQuery(buildingQuery(buildingPolygon(m))));
-  const q = obstacleQuery(m, { obstacles, trees, mobile: isMobile });
+  if (area) {
+    if (buildings) quiet(areaData(area, "buildings"));
+    quiet(areaData(area, "obstacles"));
+    return;
+  }
+  if (buildings) quiet(overpassQuery(buildingQuery(legs.map(buildingPolygon))));
+  const q = obstacleQuery(m, { obstacles, trees, mobile: isMobile, extra: extraOf(m) });
   if (q) quiet(overpassQuery(q, () => {}, 95000));
 }
 
@@ -825,24 +1142,32 @@ function buildingPolygon(m) {
 }
 const routeKey = (m) =>
   `${m.start.lat.toFixed(5)},${m.start.lon.toFixed(5)},${m.tgt.lat.toFixed(5)},${m.tgt.lon.toFixed(5)}`;
+const legsKey = (legs) => legs.map(routeKey).join("|");
 
-/** Nur Gebäudegrundrisse (ohne 3D); mit sampleGround inkl. Bodenhöhen für das Höhenprofil */
+/** Nur Gebäudegrundrisse (ohne 3D) aller Anflüge; mit sampleGround inkl. Bodenhöhen für das Höhenprofil */
 let fpCache = { key: null, list: null };
-async function buildingFootprints(m, onStatus, sampleGround = null) {
-  if (osmKey === routeKey(m) && data.osmFootprints?.length) return data.osmFootprints;
-  const key = routeKey(m) + (sampleGround ? ":g" + Math.round(sim.geoidN || 0) : "");
-  if (fpCache.key === key || (!sampleGround && fpCache.key?.startsWith(routeKey(m)))) return fpCache.list;
-  const res = await loadOsmBuildings(buildingPolygon(m), sampleGround, onStatus, { build3d: false });
+async function buildingFootprints(legs, onStatus, sampleGround = null) {
+  const rk = legsKey(legs);
+  if (osmKey === rk && data.osmFootprints?.length) return data.osmFootprints;
+  const key = rk + (sampleGround ? ":g" : ":");
+  // Grundrisse ohne Bodenhöhen: jeder Eintrag zu diesen Routen passt
+  if (fpCache.key === key || (!sampleGround && fpCache.key?.split(":")[0] === rk)) return fpCache.list;
+  const area = areaFor(legs);
+  const res = await loadOsmBuildings(legs.map(buildingPolygon), sampleGround, onStatus, {
+    build3d: false,
+    data: area ? areaData(area, "buildings") : undefined,
+  });
   fpCache = { key, list: res.footprints };
   return res.footprints;
 }
 
 /** Hindernisdaten für die Plate: aus dem geladenen Anflug oder nur als 2D-Daten (schnell) */
-let plateObst = { key: null, plate: null };
+const plateObst = new Map();
 async function plateObstacles(m, onStatus) {
-  const base = obstBaseKey(m, cfg.trees, true);
-  if (data.obst && obstKey?.startsWith(base + ",")) return data.obst.plate;
-  if (plateObst.key === base) return plateObst.plate;
+  const base = obstBaseKey(m, cfg.trees, true, false);
+  if (data.obst && obstKey?.startsWith(obstBaseKey(m, cfg.trees, true) + ",")) return data.obst.plate;
+  if (plateObst.has(base)) return plateObst.get(base);
+  const area = areaFor([m]);
   const r = await loadObstacles(scene, m, {
     trees: cfg.trees,
     obstacles: true,
@@ -850,8 +1175,9 @@ async function plateObstacles(m, onStatus) {
     mobile: isMobile,
     render: false,
     onStatus,
+    data: area ? areaData(area, "obstacles") : undefined,
   });
-  plateObst = { key: base, plate: r.plate };
+  plateObst.set(base, r.plate);
   return r.plate;
 }
 
@@ -862,6 +1188,7 @@ async function loadMissionObstacles(m, N, trees, onStatus) {
     data.obst.destroy();
     data.obst = null;
   }
+  const area = areaFor(m.legs || [m]);
   data.obst = await loadObstacles(scene, m, {
     trees,
     obstacles: cfg.obstShow,
@@ -870,6 +1197,8 @@ async function loadMissionObstacles(m, N, trees, onStatus) {
     shadows: cfg.shadows && !isMobile,
     sampleGround: (p) => sampleTerrarium(p, 14).then((h) => h.map((x) => x + N)),
     onStatus,
+    extra: extraOf(m),
+    data: area ? areaData(area, "obstacles") : undefined,
   });
   obstKey = key;
   const c = data.obst.counts;
@@ -891,8 +1220,8 @@ function osmSummary() {
 
 let osmKey = null;
 let osmErrors = [];
-async function loadStandardBuildings(m, onStatus) {
-  const key = routeKey(m);
+async function loadStandardBuildings(legs, onStatus) {
+  const key = legsKey(legs);
   if (osmKey === key && data.osm) {
     data.osm.show = cfg.buildings;
     return;
@@ -902,7 +1231,10 @@ async function loadStandardBuildings(m, onStatus) {
     data.osm = null;
     data.osmFootprints = [];
   }
-  const res = await loadOsmBuildings(buildingPolygon(m), (pts) => sampleTerrarium(pts, 14), onStatus);
+  const area = areaFor(legs);
+  const res = await loadOsmBuildings(legs.map(buildingPolygon), (pts) => sampleTerrarium(pts, 14), onStatus, {
+    data: area ? areaData(area, "buildings") : undefined,
+  });
   data.osmFootprints = res.footprints;
   if (res.primitive) {
     data.osm = scene.primitives.add(res.primitive);
@@ -915,25 +1247,48 @@ async function loadStandardBuildings(m, onStatus) {
 // Target Approach Plate
 // ---------------------------------------------------------------------------
 
+/** Auswahl „LZ für Plate“ im Panel und im Plate-Fenster */
+function refreshPlateLzSelect(legs) {
+  const opts = legs
+    .map((l) => `<option value="${l.i}">${l.i + 1} · ${escapeHtml(l.name)}${l.cs ? " · " + escapeHtml(l.cs) : ""}</option>`)
+    .join("");
+  for (const id of ["plLzSel", "plLzDlg"]) {
+    const el = $(id);
+    if (!el) continue;
+    if (el.innerHTML !== opts) el.innerHTML = opts;
+    if (!legs.some((l) => l.i === cfg.plLzIdx)) cfg.plLzIdx = legs[0]?.i ?? 0;
+    el.value = String(cfg.plLzIdx);
+  }
+  $("plLzRow").hidden = legs.length < 2;
+  $("plLzDlg").hidden = legs.length < 2;
+}
+
+/** Reihenfolge am IP (für SEQUENCE, falls nicht eingetragen) */
+function autoSequence(m, leg) {
+  const order = [...m.legs].sort((a, b) => a.ipT - b.ipT || a.i - b.i);
+  return `${order.indexOf(leg) + 1} / ${order.length}`;
+}
+
 async function makePlate() {
   saveInputs();
-  const m = computeMission();
-  if (!m.ok) return toast(m.error || "Eingaben prüfen", true);
+  const mAll = computeMission();
+  if (!mAll.ok) return toast(mAll.error || "Eingaben prüfen", true);
+  const m = mAll.legs.find((l) => l.i === cfg.plLzIdx) || mAll;
   $("plateBtn").disabled = true;
   try {
     // Für die Plate reicht 2D: Satellitenbild + OSM-Grundrisse/Hindernisse, kein 3D-Aufbau
     loading("Approach Plate", "OSM-Gebäude und Hindernisse werden geladen …");
     osmErrors = [];
     const status = (t) => loading(null, t);
-    prefetchOsm(m, { buildings: true, obstacles: true, trees: cfg.trees });
+    prefetchOsm({ ...m, legs: [m] }, { buildings: true, obstacles: true, trees: cfg.trees });
     const elevP = sampleTerrarium([m.tgt], 14).catch(() => [NaN]);
     const [fps, ob] = await Promise.all([
-      buildingFootprints(m, status).catch((e) => {
+      buildingFootprints([m], status).catch((e) => {
         console.warn(e);
         osmErrors.push("Gebäude");
         return [];
       }),
-      plateObstacles(m, status).catch((e) => {
+      plateObstacles({ ...m, legs: [m] }, status).catch((e) => {
         console.warn(e);
         osmErrors.push("Hindernisse/Bäume");
         return {};
@@ -941,14 +1296,12 @@ async function makePlate() {
     ]);
     const [elev] = await elevP;
     loading(false);
-    const depIn = parseFloat(cfg.plDep);
-    const depMag = isFinite(depIn) ? depIn : m.courseMag;
     const P = {
       header: {
-        callsign: cfg.plCallsign,
-        sequence: cfg.plSequence,
+        callsign: m.cs,
+        sequence: cfg.plSequence || (mAll.legs.length > 1 ? autoSequence(mAll, m) : ""),
         alternate: cfg.plAlternate,
-        lz: cfg.plLz || "LZ",
+        lz: m.name,
         grid: geo.toMgrs(m.tgt.lat, m.tgt.lon),
         elev: `${Math.round(elev / FT)} ft`,
         remarks: cfg.plRemarks,
@@ -957,9 +1310,13 @@ async function makePlate() {
       ip: m.ip,
       courseTrue: m.courseTrue,
       courseMag: m.courseMag,
-      depMag,
-      depTrue: geo.norm360(depMag + m.variation),
-      eteSec: (m.dist - m.decel) / m.gs + (2 * m.decel) / m.gs,
+      depMag: m.depMag,
+      depTrue: m.depTrue,
+      eteSec: m.ete,
+      // weitere LZs (gleicher IP) zur Orientierung / Deconfliction
+      others: mAll.legs
+        .filter((l) => l !== m)
+        .map((l) => ({ lat: l.tgt.lat, lon: l.tgt.lon, name: l.name, cs: l.cs, depTrue: l.depTrue })),
       unit: UNIT(),
       lzDiameter: Math.max(10, cfg.plDiameter || 60),
       obstacles: {
@@ -1021,7 +1378,7 @@ async function makePlate() {
     ]
       .filter(Boolean)
       .join(" · ");
-    plateName = `TAP_${(cfg.plLz || "LZ").replace(/[^\w-]+/g, "_")}`;
+    plateName = `TAP_${(m.name || "LZ").replace(/[^\w-]+/g, "_")}`;
   } catch (e) {
     console.error(e);
     loading(false);
@@ -1066,62 +1423,130 @@ async function startMission() {
   try {
     loading("Mission wird vorbereitet", "Geodaten werden initialisiert …");
     if (data.source !== cfg.source) await setupData();
-    await ensureHeli(cfg.heli);
-    heli.models.forEach((x) => (x.show = false));
+    loading(null, m.legs.length > 1 ? `${m.legs.length} Luftfahrzeuge werden vorbereitet …` : "Hubschrauber wird geladen …");
+    const objs = await setupFleet(m.legs);
 
-    const ds = clamp(m.length / 1500, 15, 60);
-    const pts = pathPoints(m.start, m.courseStart, m.length, ds);
-    osmErrors = [];
-    const { ground, obstacles, N } = await sampleGroundForMission(m, pts, (t) => loading(null, t));
-    sim.geoidN = N;
-    loading(null, "Flugbahn wird berechnet …");
-    const raw = Float64Array.from(ground.map((g, i) => Math.max(g, obstacles[i])));
-    // Die LZ selbst gilt als hindernisfrei
-    let G = smoothGroundProfile(raw, ds, m.gs);
-    sim.gTGT = sim.gTGT0 = ground[ground.length - 1];
-    let levelWarn = "";
-    if (cfg.profileMode === "level") {
-      // Konstante Höhe über der LZ; über höherem Gelände nie tiefer als die Anflughöhe über Grund
-      const lp = levelProfile(G, sim.gTGT, m.agl, m.agl);
-      G = lp.G;
-      if (lp.maxExcess > 1)
-        levelWarn = `⚠ Gelände/Hindernisse auf der Route: Höhe ${Math.round((lp.level - N) / FT)} ft MSL lokal um bis zu ${Math.round(lp.maxExcess / FT)} ft angehoben (Mindesthöhe ${Math.round(m.agl / FT)} ft über Grund)`;
+    // Flugwege aller Luftfahrzeuge (Anflug mit Kurve am IP + Abflug) und Bodenprofile in einem Durchgang
+    const ds = clamp(Math.max(...m.legs.map((l) => l.length)) / 1500, 15, 60);
+    const segs = [];
+    for (const leg of m.legs) {
+      leg.path = makePath([leg.pathStart, leg.ip, leg.tgt], ds, turnRadius(leg.gs));
+      leg.dep = makePath([leg.tgt, leg.depEnd], ds);
+      leg.path.pts[leg.path.pts.length - 1].lz = true;
+      segs.push(leg.path.pts, leg.dep.pts.slice(1));
     }
-    sim.traj = buildTrajectory({
-      start: m.start,
-      courseStart: m.courseStart,
-      length: m.length,
-      sIP: m.leadIn,
-      gs: m.gs,
-      agl: m.agl,
-      decelDist: m.decel,
-      hoverH: m.hoverH,
-      hoverTime: 3,
-      descentRate: m.descRate,
-      profile: { ds, ground: raw, G },
-      gTGT: sim.gTGT,
+    const all = segs.flat();
+    osmErrors = [];
+    const { ground, obstacles, N } = await sampleGroundForMission(m, all, (t) => loading(null, t));
+    sim.geoidN = N;
+    loading(null, "Flugbahnen werden berechnet …");
+    let off = 0;
+    const take = (len) => {
+      const r = { g: ground.slice(off, off + len), o: obstacles.slice(off, off + len) };
+      off += len;
+      return r;
+    };
+    let levelWarn = "";
+    labelColl.removeAll();
+    sim.fleet = m.legs.map((leg, k) => {
+      const A = take(leg.path.pts.length);
+      const Dp = take(leg.dep.pts.length - 1);
+      const gTGT = A.g[A.g.length - 1];
+      // Bodenreferenz Anflug; die LZ selbst gilt als hindernisfrei
+      const raw = Float64Array.from(A.g.map((g, i) => Math.max(g, A.o[i])));
+      raw[raw.length - 1] = gTGT;
+      let G = smoothGroundProfile(raw, ds, leg.gs);
+      if (cfg.profileMode === "level") {
+        // Konstante Höhe über der LZ; über höherem Gelände nie tiefer als die Anflughöhe über Grund
+        const lp = levelProfile(G, gTGT, leg.agl, leg.agl);
+        G = lp.G;
+        if (lp.maxExcess > 1 && leg.i === m.ownIdx)
+          levelWarn = `⚠ Gelände/Hindernisse auf der Route: Höhe ${Math.round((lp.level - N) / FT)} ft MSL lokal um bis zu ${Math.round(lp.maxExcess / FT)} ft angehoben (Mindesthöhe ${Math.round(leg.agl / FT)} ft über Grund)`;
+      }
+      // Abflug: geländefolgend ab der LZ
+      const rawD = Float64Array.from([gTGT, ...Dp.g.map((g, i) => Math.max(g, Dp.o[i]))]);
+      const Gd = smoothGroundProfile(rawD, ds, leg.gs);
+      const params = {
+        path: leg.path,
+        sIP: leg.leadIn,
+        gs: leg.gs,
+        agl: leg.agl,
+        decelDist: leg.decel,
+        hoverH: leg.hoverH,
+        hoverTime: 3,
+        descentRate: leg.descRate,
+        profile: { ds, G },
+        groundTime: leg.ground,
+        dep: leg.dep,
+        depProfile: { ds, G: Gd },
+        gTGT,
+      };
+      const traj = buildTrajectory(params);
+      const obj = objs[k];
+      return {
+        leg,
+        obj,
+        traj,
+        own: leg.i === m.ownIdx,
+        gTGT,
+        gTGT0: gTGT,
+        lift: 0,
+        lastSt: null,
+        tgtCarto: Cesium.Cartographic.fromDegrees(leg.tgt.lon, leg.tgt.lat),
+        label: makeLabel(leg, obj.def),
+        hubZ: Math.max(...obj.def.rotors.filter((r) => r.axis === "z").map((r) => r.hub[2]), 3),
+        params,
+      };
     });
+    sim.ownAc = sim.fleet.find((a) => a.own);
+    // Eigener Abflug so weit verlängern, bis alle anderen fertig sind (sonst stünde man in der Luft)
+    const need = Math.max(...sim.fleet.map((a) => a.traj.total)) - sim.ownAc.traj.total;
+    if (need > 1) {
+      const a = sim.ownAc,
+        leg = a.leg;
+      const end = geo.direct(leg.tgt.lat, leg.tgt.lon, leg.depTrue, DEP_LEN + need * leg.gs + 300);
+      const dep = makePath([leg.tgt, end], ds);
+      const pts = dep.pts.slice(1);
+      let g = (await sampleTerrarium(pts, 14)).map((x) => x + N);
+      if (data.obst && cfg.obstacles) {
+        const oh = data.obst.profile(pts);
+        g = g.map((x, i) => Math.max(x, oh[i]));
+      }
+      const Gd = smoothGroundProfile(Float64Array.from([a.gTGT, ...g]), ds, leg.gs);
+      a.params = { ...a.params, dep, depProfile: { ds, G: Gd } };
+      a.traj = buildTrajectory(a.params);
+    }
+    heli = sim.ownAc.obj;
+    sim.traj = sim.ownAc.traj;
+    sim.total = Math.max(...sim.fleet.map((a) => a.traj.total));
+    sim.orbit.range = chaseRange();
+    applyCockpitFrame();
+    analyzeTraffic();
     sim.mission = m;
-    sim.tgtCarto = Cesium.Cartographic.fromDegrees(m.tgt.lon, m.tgt.lat);
+    sim.tgtCarto = sim.ownAc.tgtCarto;
     sim.t = 0;
     sim.prevAlt = null;
-    sim.lift = 0;
     sim.ralt = m.agl;
     drawRoute(m);
     setSunForLocation(m.tgt);
     buildTimelineMarks();
+    buildTrafficBox();
     document.body.classList.add("sim");
     $("controls").hidden = false;
     $("telemetry").hidden = false;
-    heli.models.forEach((x) => (x.show = true));
     setView(sim.view);
     // Kacheln für den Startpunkt laden lassen
     loading("Geodaten werden geladen", "Luftbilder und Gelände am Startpunkt …");
-    await waitForTiles(15000, Cesium.Cartographic.fromDegrees(m.start.lon, m.start.lat), ground[0]);
+    await waitForTiles(
+      15000,
+      Cesium.Cartographic.fromDegrees(m.pathStart.lon, m.pathStart.lat),
+      sim.ownAc.traj.sample(0, sim.ownAc.gTGT).groundRef,
+    );
     loading(false);
     closePanel();
     setPlaying(true);
-    const info = `${heli.def.name}: Anflug ${geo.fmtCourse(m.courseMag)}°M, ${(m.dist / UNIT().f).toFixed(1)} ${UNIT().lbl}, ${Math.round(m.agl / FT)} ft AGL, ${Math.round(m.gs / KT)} kt`;
+    const info = `${heli.def.name}${m.cs ? " " + m.cs : ""}: Anflug ${geo.fmtCourse(m.courseMag)}°M, ${(m.dist / UNIT().f).toFixed(1)} ${UNIT().lbl}, ${Math.round(m.agl / FT)} ft AGL, ${Math.round(m.gs / KT)} kt`;
+    const sep = trafficSummary();
     if (osmErrors.length)
       toast(
         `⚠ OSM-Server ausgelastet – nicht geladen: ${osmErrors.join(", ")}. Beim nächsten Start wird es erneut versucht.`,
@@ -1129,7 +1554,7 @@ async function startMission() {
         9000,
       );
     else if (levelWarn) toast(`${info}\n${levelWarn}`, true, 9000);
-    else toast(`${info}\n${osmSummary()}`, false, 7000);
+    else toast([info, sep.text || osmSummary()].filter(Boolean).join("\n"), sep.warn, sep.text ? 10000 : 7000);
   } catch (e) {
     console.error(e);
     loading(false);
@@ -1137,6 +1562,110 @@ async function startMission() {
   } finally {
     $("startBtn").disabled = false;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Verkehr / Deconfliction
+// ---------------------------------------------------------------------------
+
+const SEP_RED = 150,
+  SEP_AMBER = 500; // m
+
+/** Für jedes andere Luftfahrzeug: geringster Abstand zum eigenen und Annäherung an die eigene LZ */
+function analyzeTraffic() {
+  const own = sim.ownAc;
+  const kx = Math.cos(own.leg.tgt.lat * DEG) * 111320;
+  for (const ac of sim.fleet) {
+    if (ac.own) continue;
+    let min = Infinity,
+      tMin = 0,
+      lzMin = Infinity,
+      tLz = 0;
+    const T = Math.min(own.traj.total, ac.traj.total);
+    for (let t = 0; t <= T; t += 0.5) {
+      const a = own.traj.sample(t, own.gTGT),
+        b = ac.traj.sample(t, ac.gTGT);
+      const dx = (b.lon - a.lon) * kx,
+        dy = (b.lat - a.lat) * 111320;
+      if (!(a.onGround && b.onGround)) {
+        const d = Math.hypot(dx, dy, b.alt - a.alt);
+        if (d < min) {
+          min = d;
+          tMin = t;
+        }
+      }
+      // fremdes Luftfahrzeug nahe der eigenen LZ, während man selbst anfliegt, steht oder abhebt
+      if (a.phaseIndex >= 2 && a.phaseIndex <= 7 && !b.onGround) {
+        const h = Math.hypot((b.lon - own.leg.tgt.lon) * kx, (b.lat - own.leg.tgt.lat) * 111320);
+        if (h < lzMin) {
+          lzMin = h;
+          tLz = t;
+        }
+      }
+    }
+    ac.sep = { min, tMin, lzMin, tLz };
+  }
+}
+
+const fmtDist = (m) => (m < 1000 ? `${Math.round(m)} m` : `${(m / UNIT().f).toFixed(2)} ${UNIT().lbl}`);
+const sepClass = (d) => (d < SEP_RED ? "red" : d < SEP_AMBER ? "amber" : "");
+
+function trafficSummary() {
+  const others = sim.fleet.filter((a) => !a.own && a.sep);
+  if (!others.length) return { text: "", warn: false };
+  let warn = false;
+  const parts = others.map((a) => {
+    const s = a.sep;
+    if (s.min < SEP_RED || s.lzMin < SEP_RED) warn = true;
+    let t = `${a.leg.cs || a.leg.name}: min. ${fmtDist(s.min)} (${geo.fmtTime(s.tMin)})`;
+    if (s.lzMin < SEP_AMBER) t += `, an eigener LZ ${fmtDist(s.lzMin)} (${geo.fmtTime(s.tLz)})`;
+    return (s.min < SEP_RED || s.lzMin < SEP_RED ? "⚠ " : "") + t;
+  });
+  return { text: "Deconfliction – " + parts.join(" · "), warn };
+}
+
+function buildTrafficBox() {
+  const others = sim.fleet.filter((a) => !a.own);
+  $("traffic").hidden = !others.length;
+  if (!others.length) return;
+  $("trafficList").innerHTML = others
+    .map(
+      (a, k) => `<div class="tr-row" data-k="${k}" style="--lzc:${a.leg.color}">
+        <b>${escapeHtml(a.leg.cs || a.leg.name)}</b><span class="tr-type">${escapeHtml(a.obj.def.name.split(" ")[0])} → ${escapeHtml(a.leg.name)}</span>
+        <span class="tr-live">—</span>
+        <span class="tr-min ${sepClass(Math.min(a.sep.min, a.sep.lzMin))}">min ${fmtDist(a.sep.min)} · ${geo.fmtTime(a.sep.tMin)}${a.sep.lzMin < SEP_AMBER ? ` · an LZ ${fmtDist(a.sep.lzMin)}` : ""}</span>
+      </div>`,
+    )
+    .join("");
+}
+
+function updateTrafficBox() {
+  const own = sim.ownAc?.lastSt;
+  if (!own || $("traffic").hidden) return;
+  const rows = $("trafficList").children;
+  const others = sim.fleet.filter((a) => !a.own);
+  const kx = Math.cos(own.lat * DEG) * 111320;
+  others.forEach((a, k) => {
+    const el = rows[k]?.querySelector(".tr-live");
+    if (!el) return;
+    const b = a.lastSt;
+    if (!b || sim.t > a.traj.total) {
+      el.textContent = "außer Sicht";
+      return;
+    }
+    const dx = (b.lon - own.lon) * kx,
+      dy = (b.lat - own.lat) * 111320;
+    const d = Math.hypot(dx, dy);
+    const brg = (Math.atan2(dx, dy) / DEG + 360) % 360;
+    const clock = Math.round((((brg - own.heading) % 360) + 360) % 360 / 30) || 12;
+    const dAlt = Math.round((b.alt - own.alt) / FT / 10) * 10;
+    el.textContent = `${fmtDist(d)} · ${clock} Uhr · ${dAlt >= 0 ? "+" : ""}${dAlt} ft · ${b.onGround ? "am Boden" : b.phase}`;
+    el.className = "tr-live " + sepClass(Math.hypot(d, b.alt - own.alt));
+  });
+  // unter die Telemetrie rücken, wenn diese sichtbar ist
+  const tel = $("telemetry");
+  const telVis = !tel.hidden && getComputedStyle(tel).opacity !== "0";
+  $("traffic").style.top = telVis ? `${Math.round(tel.getBoundingClientRect().bottom + 8)}px` : "";
 }
 
 // Wartet, bis die Kacheln am Startpunkt geladen sind und das gerenderte Gelände
@@ -1174,17 +1703,26 @@ function buildTimelineMarks() {
   const tr = sim.traj;
   const el = $("marks");
   const mk = (t, l, cls = "") =>
-    `<i class="${cls}" style="left:${((t / tr.total) * 100).toFixed(2)}%" data-l="${l}"></i>`;
+    t <= sim.total ? `<i class="${cls}" style="left:${((t / sim.total) * 100).toFixed(2)}%" data-l="${l}"></i>` : "";
   el.innerHTML =
     (tr.times.ip > 0.5 ? mk(tr.times.ip, "IP") : "") +
     mk(tr.times.decel, "DEC", "dec") +
-    mk(tr.times.hover, "HOV", "dec");
-  $("totalLbl").textContent = geo.fmtTime(tr.total);
+    mk(tr.times.landed, "LDG", "dec") +
+    (isFinite(tr.times.liftoff) ? mk(tr.times.liftoff, "DEP") : "") +
+    sim.fleet
+      .filter((a) => !a.own && a.sep && Math.min(a.sep.min, a.sep.lzMin) < SEP_AMBER)
+      .map((a) => {
+        const s = a.sep;
+        const t = s.min <= s.lzMin ? s.tMin : s.tLz;
+        return mk(t, "⚠", "warn " + sepClass(Math.min(s.min, s.lzMin)));
+      })
+      .join("");
+  $("totalLbl").textContent = geo.fmtTime(sim.total);
 }
 
 function setPlaying(p) {
   sim.playing = p && !!sim.traj;
-  if (sim.playing && sim.traj && sim.t >= sim.traj.total - 0.01) sim.t = 0;
+  if (sim.playing && sim.traj && sim.t >= sim.total - 0.01) sim.t = 0;
   $("playBtn").textContent = sim.playing ? "❚❚" : "▶";
   sim.last = performance.now();
 }
@@ -1282,7 +1820,8 @@ async function captureGlobe(center, courseDeg, wM, hM) {
   const loop = viewer.useDefaultRenderLoop;
   viewer.useDefaultRenderLoop = true;
   try {
-    (heli?.models || []).forEach(hide);
+    (sim.fleet || []).forEach((ac) => ac.obj.models.forEach(hide));
+    hide(labelColl);
     hide(data.osm);
     hide(data.tileset);
     (data.obst?.primitives || []).forEach(hide);
@@ -1386,7 +1925,7 @@ function updateCamera(st, mats) {
     const p = geo.direct(p0.lat, p0.lon, m.courseTrue - 90, 45);
     sim.lzEyeCarto = Cesium.Cartographic.fromDegrees(p.lon, p.lat);
     let gh = globe.show ? globe.getHeight(sim.lzEyeCarto) : sim.lzEyeH;
-    if (!isFinite(gh)) gh = sim.gTGT;
+    if (!isFinite(gh)) gh = sim.ownAc.gTGT;
     camPos = Cesium.Cartesian3.fromDegrees(p.lon, p.lat, gh + 1.8);
     target = Cesium.Matrix4.multiplyByPoint(enu, new Cesium.Cartesian3(0, 0, 3), new Cesium.Cartesian3());
   }
@@ -1414,6 +1953,7 @@ function updateCamera(st, mats) {
 // Frame-Update
 // ---------------------------------------------------------------------------
 
+const labelPos = new Cesium.Cartesian3();
 scene.preUpdate.addEventListener(() => {
   const now = performance.now();
   const dt = Math.min((now - sim.last) / 1000, 0.25);
@@ -1421,31 +1961,42 @@ scene.preUpdate.addEventListener(() => {
   if (!sim.traj || !heli) return;
   if (sim.playing) {
     sim.t += dt * SPEEDS[sim.speedIdx];
-    if (sim.t >= sim.traj.total) {
-      sim.t = sim.traj.total;
+    if (sim.t >= sim.total) {
+      sim.t = sim.total;
       setPlaying(false);
       if (capture.recording) setTimeout(stopRecording, 1500);
     }
   }
   sim.frame++;
-  const st = sim.traj.sample(sim.t, sim.gTGT);
-  // Sicherheitsnetz: liegt das gerenderte Gelände (z. B. noch grobe Kachel) über der
-  // geplanten Flughöhe, wird die Darstellung sanft angehoben statt „unter die Erde“ zu fliegen.
-  let lift = 0;
-  if (globe.show && st.phaseIndex < 3) {
-    const gr = globe.getHeight(Cesium.Cartographic.fromDegrees(st.lon, st.lat));
-    if (isFinite(gr)) lift = Math.max(0, gr + Math.max(3, 0.5 * st.agl) - st.alt);
-  }
-  sim.lift = (sim.lift || 0) + (lift - (sim.lift || 0)) * Math.min(1, dt * (lift > sim.lift ? 6 : 1.5));
-  if (sim.lift > 0.05) st.alt += sim.lift;
-  sim.lastSt = st;
-  const mats = updateHeliMatrices(st, sim.t);
-
   const inCockpit = sim.view === "cockpit";
-  heli.body.show = !inCockpit;
-  heli.rotors.forEach((r) => (r.show = !inCockpit));
-  if (capturing) heli.models.forEach((m) => (m.show = false));
-  updateCamera(st, mats);
+  let ownMats = null;
+  for (const ac of sim.fleet) {
+    // nach Ende des eigenen Abflugs verschwindet ein Luftfahrzeug (außer dem eigenen)
+    const active = ac.own || sim.t <= ac.traj.total + 0.01;
+    const st = ac.traj.sample(Math.min(sim.t, ac.traj.total), ac.gTGT);
+    // Sicherheitsnetz: liegt das gerenderte Gelände (z. B. noch grobe Kachel) über der
+    // geplanten Flughöhe, wird die Darstellung sanft angehoben statt „unter die Erde“ zu fliegen.
+    let lift = 0;
+    if (globe.show && (st.phaseIndex < 3 || st.phaseIndex >= 7)) {
+      const gr = globe.getHeight(Cesium.Cartographic.fromDegrees(st.lon, st.lat));
+      if (isFinite(gr)) lift = Math.max(0, gr + Math.max(3, 0.5 * st.agl) - st.alt);
+    }
+    ac.lift += (lift - ac.lift) * Math.min(1, dt * (lift > ac.lift ? 6 : 1.5));
+    if (ac.lift > 0.05) st.alt += ac.lift;
+    ac.lastSt = st;
+    const mats = updateHeliMatrices(ac.obj, st, sim.t);
+    const visible = active && !capturing && !(ac.own && inCockpit);
+    ac.obj.models.forEach((x) => (x.show = visible));
+    ac.label.show = visible && cfg.labels;
+    if (ac.label.show) {
+      Cesium.Matrix4.multiplyByPoint(mats.body, new Cesium.Cartesian3(0, 0, ac.hubZ + 1.5), labelPos);
+      ac.label.position = labelPos;
+    }
+    if (ac.own) ownMats = mats;
+  }
+  const st = sim.ownAc.lastSt;
+  sim.lastSt = st;
+  updateCamera(st, ownMats);
 
   // Steig-/Sinkrate (gefiltert)
   if (sim.prevAlt != null && sim.t !== sim.prevT) {
@@ -1475,16 +2026,20 @@ setInterval(() => {
   // unplausible Messung (Loch/fehlende Kachel) -> geplante Höhe über Grund
   sim.ralt = isFinite(r) && r > -5 && r < 1500 ? Math.max(0, r) : Math.max(0, st.alt - st.groundRef);
 
-  if (st.distToGo < 1500) {
-    let h = globe.show ? globe.getHeight(sim.tgtCarto) : safeSampleHeight(sim.tgtCarto);
-    if (globe.show && data.osm && data.osm.show) {
+  // Bodenhöhe an jeder LZ an die gerenderte Oberfläche angleichen (nahe der LZ)
+  for (const ac of sim.fleet) {
+    const s = ac.lastSt;
+    if (!s || s.distToGo >= 1500 || (s.phaseIndex >= 7 && s.distFromLz > 400)) continue;
+    let h = globe.show ? globe.getHeight(ac.tgtCarto) : safeSampleHeight(ac.tgtCarto);
+    if (ac.own && globe.show && data.osm && data.osm.show) {
       // Gebäudegrundfläche direkt an der LZ? Dann nicht auf das Dach setzen.
-      const hs = safeSampleHeight(sim.tgtCarto);
+      const hs = safeSampleHeight(ac.tgtCarto);
       if (isFinite(hs) && isFinite(h) && Math.abs(hs - h) < 1.5) h = hs;
     }
     // Nur kleine Korrekturen gegenüber dem geplanten Wert zulassen (Schutz vor fehlerhaften Kacheln)
-    if (isFinite(h) && Math.abs(h - sim.gTGT0) < 15) sim.gTGT += (h - sim.gTGT) * (sim.playing ? 0.35 : 1);
+    if (isFinite(h) && Math.abs(h - ac.gTGT0) < 15) ac.gTGT += (h - ac.gTGT) * (sim.playing ? 0.35 : 1);
   }
+  if (sim.frame % 3 === 0) updateTrafficBox();
   if (sim.view === "lz" && !globe.show && sim.lzEyeCarto) {
     const h = safeSampleHeight(sim.lzEyeCarto);
     if (isFinite(h)) sim.lzEyeH = h;
@@ -1508,15 +2063,16 @@ scene.postRender.addEventListener(() => {
 
   const showHud = sim.hudOn && (sim.view === "cockpit" || sim.view === "chase");
   if (sim.frame % 5 === 0) updateTelemetry(st);
-  $("timeline").value = String(Math.round((sim.t / tr.total) * 1000));
+  $("timeline").value = String(Math.round((sim.t / sim.total) * 1000));
   $("timeLbl").textContent = geo.fmtTime(sim.t);
   if (!showHud) {
     hud.clear();
     return;
   }
-  const tgtW = Cesium.Cartesian3.fromDegrees(m.tgt.lon, m.tgt.lat, sim.gTGT + 1);
+  const gT = sim.ownAc.gTGT;
+  const tgtW = Cesium.Cartesian3.fromDegrees(m.tgt.lon, m.tgt.lat, gT + 1);
   const ipW = Cesium.Cartesian3.fromDegrees(m.ip.lon, m.ip.lat, st.groundRef);
-  const fut = tr.sample(Math.min(sim.t + 2.5, tr.total), sim.gTGT);
+  const fut = tr.sample(Math.min(sim.t + 2.5, tr.total), gT);
   const fpvW = Cesium.Cartesian3.fromDegrees(fut.lon, fut.lat, fut.alt + (heli.def.eye[2] - 0));
   const brg = geo.inverse(st.lat, st.lon, m.tgt.lat, m.tgt.lon).course1;
   let message = null;
@@ -1524,6 +2080,10 @@ scene.postRender.addEventListener(() => {
     message = `PASSING IP: X-${Math.max(1, Math.round((tr.times.hover - tr.times.ip) / 60))}`;
   else if (sim.t > tr.times.decel && sim.t < tr.times.decel + 3) message = "VERZÖGERN";
   else if (sim.t > tr.times.landed && sim.t < tr.times.landed + 5) message = "SAFE DOWN";
+  else if (sim.t >= tr.times.landed + 5 && sim.t < tr.times.liftoff)
+    message = `BODENZEIT ${fmtMinSec(tr.times.liftoff - sim.t)}`;
+  else if (sim.t >= tr.times.liftoff && sim.t < tr.times.liftoff + 4)
+    message = `LIFT OFF · ${geo.fmtCourse(m.depMag)}°M`;
   // Hindernisse voraus (Warnung + Symbole im HUD)
   let hazard = null;
   const hazardMarks = [];
@@ -1575,8 +2135,12 @@ function updateTelemetry(st) {
   $("tRalt").textContent = Math.round(sim.ralt / FT);
   $("tAlt").textContent = Math.round((st.alt - sim.geoidN) / FT);
   $("tHdg").textContent = geo.fmtCourse(st.heading - m.variation);
-  $("tDist").textContent = (st.distToGo / UNIT().f).toFixed(2);
-  $("tEte").textContent = geo.fmtTime(Math.max(0, sim.traj.times.hover - sim.t));
+  const tm = sim.traj.times;
+  const dep = st.phaseIndex >= 6;
+  $("tDist").textContent = ((dep ? st.distFromLz : st.distToGo) / UNIT().f).toFixed(2);
+  $("tEte").textContent = geo.fmtTime(
+    Math.max(0, sim.t < tm.hover ? tm.hover - sim.t : sim.t < tm.liftoff ? tm.liftoff - sim.t : 0),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1584,8 +2148,11 @@ function updateTelemetry(st) {
 // ---------------------------------------------------------------------------
 
 const capture = createCapture(scene);
-const captureName = () =>
-  `IP2TGT_${(cfg.plLz || "LZ").replace(/[^\w-]+/g, "_")}_${geo.fmtTime(sim.t).replace(":", "-")}`;
+const missionTag = () => {
+  const m = sim.mission || mission;
+  return ((m?.cs || m?.name || "LZ") + "").replace(/[^\w-]+/g, "_");
+};
+const captureName = () => `IP2TGT_${missionTag()}_${geo.fmtTime(sim.t).replace(":", "-")}`;
 
 async function takeScreenshot() {
   if (!sim.traj) return;
@@ -1608,7 +2175,7 @@ async function toggleRecording() {
   try {
     sim.t = 0;
     sim.prevAlt = null;
-    const name = `IP2TGT_${(cfg.plLz || "LZ").replace(/[^\w-]+/g, "_")}_Anflug`;
+    const name = `IP2TGT_${missionTag()}_Anflug`;
     await capture.startVideo(name);
     setPlaying(true);
     $("recBtn").classList.add("rec");
@@ -1713,6 +2280,11 @@ window.addEventListener("keydown", (e) => {
   else if (k === "?") tutorial.open();
   else if (k === "s" || k === "S") takeScreenshot();
   else if (k === "v" || k === "V") toggleRecording();
+  else if (k === "l" || k === "L") {
+    cfg.labels = !cfg.labels;
+    $("labelsShow").checked = cfg.labels;
+    saveCfg();
+  }
   else if (k === "+" || k === "=") setSpeed(sim.speedIdx + 1);
   else if (k === "-") setSpeed(sim.speedIdx - 1);
   else if (k === "Home") {
@@ -1752,19 +2324,30 @@ function deriveIpFn() {
   };
 }
 
-async function pickOnMap(which, gps = false) {
+/** Kartenauswahl für LZ Nr. idx (oder den IP); andere LZs werden zur Orientierung angezeigt */
+async function pickOnMap(which, gps = false, idx = cfg.own) {
   if (sim.traj) exitSim();
-  const tgt = tryParse($("tgtInput").value);
-  const ip = cfg.approachMode === "ip" ? tryParse($("ipInput").value, tgt) : null;
+  const m = computeMission();
+  const leg = m.legs?.find((l) => l.i === idx);
+  const ref = m.legs?.[0]?.tgt;
+  const tgt = leg ? { lat: leg.tgt.lat, lon: leg.tgt.lon } : tryParse(cfg.lzs[idx]?.pos || "", ref);
+  const ip = cfg.approachMode === "ip" ? tryParse($("ipInput").value, tgt || ref) : null;
+  // Kurs & Distanz: IP hängt an der ersten LZ – für weitere LZs bleibt er fest
+  const leadIdx = m.legs?.[0]?.i ?? idx;
+  const deriveIp =
+    cfg.approachMode !== "course" ? null : idx === leadIdx || !m.ok ? deriveIpFn() : () => ({ lat: m.ip.lat, lon: m.ip.lon });
+  const others = (m.legs || [])
+    .filter((l) => l.i !== idx)
+    .map((l) => ({ lat: l.tgt.lat, lon: l.tgt.lon, label: `${l.i + 1} ${l.name}`, color: l.color }));
   let res;
   try {
-    res = await openMapPicker({ tgt, ip, active: which, deriveIp: deriveIpFn(), gps });
+    res = await openMapPicker({ tgt, ip, active: which, deriveIp, gps, others, tgtLabel: `LZ ${idx + 1}` });
   } catch (e) {
     toast(e.message, true);
     return;
   }
   if (!res) return;
-  if (res.tgt) $("tgtInput").value = geo.toMgrs(res.tgt.lat, res.tgt.lon);
+  if (res.tgt && cfg.lzs[idx]) cfg.lzs[idx].pos = geo.toMgrs(res.tgt.lat, res.tgt.lon);
   if (res.ip) {
     $("ipInput").value = geo.toMgrs(res.ip.lat, res.ip.lon);
     if (cfg.approachMode !== "ip") {
@@ -1774,22 +2357,22 @@ async function pickOnMap(which, gps = false) {
     }
   }
   saveInputs();
-  mission = computeMission();
-  drawRoute(mission);
+  refreshLzCards();
   flyToOverview(mission);
 }
 
-async function useGpsFor(which, btn) {
+async function useGpsFor(which, btn, idx = cfg.own) {
   btn.disabled = true;
   try {
     const p = await getCurrentPosition();
-    $(which === "tgt" ? "tgtInput" : "ipInput").value = geo.toMgrs(p.lat, p.lon);
-    if (sim.traj) exitSim();
+    if (which === "tgt") cfg.lzs[idx].pos = geo.toMgrs(p.lat, p.lon);
+    else $("ipInput").value = geo.toMgrs(p.lat, p.lon);
     saveInputs();
-    mission = computeMission();
-    drawRoute(mission);
+    refreshLzCards();
     if (mission.ok) flyToOverview(mission);
-    toast(`Aktuelle Position als ${which === "tgt" ? "TGT" : "IP"} übernommen (±${Math.round(p.accuracy)} m)`);
+    toast(
+      `Aktuelle Position als ${which === "tgt" ? cfg.lzs[idx].name || "LZ " + (idx + 1) : "IP"} übernommen (±${Math.round(p.accuracy)} m)`,
+    );
   } catch (e) {
     toast(e.message, true);
   } finally {
@@ -1802,7 +2385,10 @@ function exitSim() {
   stopRecording();
   sim.traj = null;
   sim.lastSt = null;
-  if (heli) heli.models.forEach((m) => (m.show = false));
+  hideAllAircraft();
+  labelColl.removeAll();
+  sim.fleet = [];
+  $("traffic").hidden = true;
   document.body.classList.remove("sim", "tube", "view-cockpit", "view-chase", "view-lz");
   $("controls").hidden = true;
   $("telemetry").hidden = true;
@@ -1854,7 +2440,8 @@ function togglePanel() {
 }
 
 // Eingaben initialisieren
-$("tgtInput").value = cfg.tgt;
+renderLzCards();
+bindLzCards();
 $("ipInput").value = cfg.ip;
 $("courseInput").value = cfg.course;
 $("distInput").value = cfg.dist;
@@ -1872,7 +2459,7 @@ $("routeShow").checked = cfg.routeShow;
 $("trees").checked = cfg.trees;
 $("obstShow").checked = cfg.obstShow;
 $("forestHeight").value = cfg.forestHeight;
-for (const k of ["plLz", "plCallsign", "plSequence", "plAlternate", "plDiameter", "plDep", "plRemarks"]) {
+for (const k of ["plSequence", "plAlternate", "plDiameter", "plRemarks"]) {
   $(k).value = cfg[k];
   $(k).addEventListener("change", saveInputs);
 }
@@ -1943,14 +2530,12 @@ function setDistUnit(v) {
   onMissionInput();
 }
 applyUnitLabels();
-segInit("heliType", "heli");
 setViewSeg = segInit("viewSel", null, (v) => setView(v));
 const setModeSeg = segInit("modeSel", null, (v) => setMode(v));
 setViewSeg("cockpit");
 setModeSeg("day");
 
 [
-  "tgtInput",
   "ipInput",
   "courseInput",
   "distInput",
@@ -2027,6 +2612,137 @@ $("routeShow").addEventListener("change", (e) => {
   drawRoute(mission);
   updateRouteVisibility();
 });
+$("labelsShow").checked = cfg.labels;
+$("labelsShow").addEventListener("change", (e) => {
+  cfg.labels = e.target.checked;
+  saveCfg();
+});
+$("cockpitFrame").checked = cfg.cockpitFrame;
+$("cockpitFrame").addEventListener("change", (e) => {
+  cfg.cockpitFrame = e.target.checked;
+  saveCfg();
+  applyCockpitFrame();
+});
+$("trafficHead").addEventListener("click", () => $("traffic").classList.toggle("collapsed"));
+for (const id of ["plLzSel", "plLzDlg"])
+  $(id).addEventListener("change", async (e) => {
+    cfg.plLzIdx = +e.target.value;
+    saveCfg();
+    $("plLzSel").value = $("plLzDlg").value = String(cfg.plLzIdx);
+    if (id === "plLzDlg" && $("plateDlg").open) {
+      $("plateDlg").close();
+      makePlate();
+    }
+  });
+
+// ---------------------------------------------------------------------------
+// Planungsgebiet offline speichern
+// ---------------------------------------------------------------------------
+
+let areaAbort = null;
+function renderAreaList() {
+  const list = listAreas();
+  const m = mission?.ok ? mission : null;
+  const cover = m ? areaFor(m.legs) : null;
+  $("areaList").innerHTML = list.length
+    ? list
+        .map((a) => {
+          const km = (d, lat) => d * 111.32 * (lat == null ? 1 : Math.cos((lat * Math.PI) / 180));
+          const w = km(a.bb[3] - a.bb[1], (a.bb[0] + a.bb[2]) / 2),
+            h = km(a.bb[2] - a.bb[0]);
+          const st = a.stat || {};
+          const age = Math.round((Date.now() - a.saved) / 864e5);
+          return `<div class="area-row${cover?.id === a.id ? " on" : ""}">
+            <div><b>${escapeHtml(a.name || "Gebiet")}</b> · ${w.toFixed(0)} × ${h.toFixed(0)} km
+            <span class="muted">· ${((st.bytes || 0) / 1048576).toFixed(0)} MB · ${age ? `vor ${age} T.` : "heute"}${a.complete ? "" : " · unvollständig"}${cover?.id === a.id ? " · aktiv für diese Planung" : ""}</span></div>
+            <button class="icon-btn sm area-del" data-id="${a.id}" title="Gespeichertes Gebiet löschen">🗑</button>
+          </div>`;
+        })
+        .join("")
+    : `<span class="muted small">Noch kein Gebiet gespeichert.</span>`;
+}
+$("areaList").addEventListener("click", async (e) => {
+  const b = e.target.closest(".area-del");
+  if (!b) return;
+  if (!confirm("Gespeichertes Gebiet löschen?")) return;
+  await deleteArea(b.dataset.id);
+  renderAreaList();
+});
+$("areaSave").addEventListener("click", async () => {
+  saveInputs();
+  const m = computeMission();
+  if (!m.ok) return toast(m.error || "Eingaben prüfen", true);
+  if (!window.caches) return toast("Dieser Browser kann keine Daten speichern.", true);
+  // großzügig um alle Routen (kleine Änderungen bleiben im Gebiet), auf 0,01° gerundet
+  const bb0 = neededBox(m.legs, 3500);
+  const bb = [Math.floor(bb0[0] * 100) / 100, Math.floor(bb0[1] * 100) / 100, Math.ceil(bb0[2] * 100) / 100, Math.ceil(bb0[3] * 100) / 100];
+  const wKm = (bb[3] - bb[1]) * 111.32 * Math.cos((bb[0] * Math.PI) / 180),
+    hKm = (bb[2] - bb[0]) * 111.32;
+  if (wKm * hKm > 1600) return toast(`Gebiet zu groß (${wKm.toFixed(0)} × ${hKm.toFixed(0)} km, max. ca. 40 × 40 km).`, true, 7000);
+  const routes = m.legs.map((l) => [...l.path.pts, l.depEnd]);
+  const lzs = m.legs.map((l) => l.tgt);
+  const est = estimateTiles(bb, routes, lzs);
+  const mb = Math.round(est.imagery * 0.022 + est.terrain * 0.07);
+  if (
+    !confirm(
+      `Planungsgebiet ${wKm.toFixed(0)} × ${hKm.toFixed(0)} km speichern?
+
+` +
+        `• OSM: Gebäude, Leitungen, Masten, Wald
+• ${est.imagery.toLocaleString("de-DE")} Luftbild- und ${est.terrain} Geländekacheln
+
+` +
+        `Download ca. ${mb} MB – am besten im WLAN.`,
+    )
+  )
+    return;
+  areaAbort = new AbortController();
+  $("loadCancel").hidden = false;
+  loading("Planungsgebiet wird gespeichert", "…");
+  try {
+    if (data.source !== cfg.source) await setupData();
+    pauseRendering(true); // Globus ruht während des Downloads (schneller, v. a. auf schwacher Grafik)
+    const name = [...new Set(m.legs.map((l) => l.name))].slice(0, 3).join(", ");
+    const res = await saveArea(bb, routes, lzs, {
+      name,
+      signal: areaAbort.signal,
+      onProgress: (t) => loading(null, t),
+      onCommit: renderAreaList,
+      sampleIon:
+        data.source === "ion"
+          ? (pts) =>
+              Cesium.sampleTerrainMostDetailed(
+                viewer.terrainProvider,
+                pts.map((p) => Cesium.Cartographic.fromDegrees(p.lon, p.lat)),
+              )
+          : null,
+    });
+    // vorhandene Zwischenstände verwerfen, damit ab jetzt die Gebietsdaten genutzt werden
+    fpCache = { key: null, list: null };
+    plateObst.clear();
+    const st = res.stat;
+    toast(
+      `Gebiet gespeichert: ${(st.bytes / 1048576).toFixed(0)} MB · ${st.buildings.toLocaleString("de-DE")} OSM-Gebäude · ${st.imagery.toLocaleString("de-DE")} Luftbild-Kacheln` +
+        (st.failed ? ` · ${st.failed} Kacheln fehlgeschlagen` : ""),
+      !!st.failed,
+      8000,
+    );
+  } catch (e) {
+    console.error(e);
+    toast(
+      e.name === "AbortError" ? "Speichern abgebrochen – bereits geladene Teile bleiben erhalten." : "Gebiet konnte nicht gespeichert werden: " + (e.message || e),
+      true,
+      7000,
+    );
+  } finally {
+    areaAbort = null;
+    pauseRendering(false);
+    $("loadCancel").hidden = true;
+    loading(false);
+    renderAreaList();
+  }
+});
+$("loadCancel").addEventListener("click", () => areaAbort?.abort());
 
 $("startBtn").addEventListener("click", startMission);
 $("plateBtn").addEventListener("click", makePlate);
@@ -2088,7 +2804,18 @@ $("previewBtn").addEventListener("click", () => {
 $("shareBtn").addEventListener("click", async () => {
   saveInputs();
   const p = new URLSearchParams();
-  p.set("tgt", cfg.tgt);
+  if (cfg.lzs.length === 1) {
+    p.set("tgt", cfg.lzs[0].pos);
+    p.set("heli", cfg.lzs[0].heli);
+  } else {
+    p.set(
+      "lzs",
+      JSON.stringify(
+        cfg.lzs.map((l) => ({ n: l.name, p: l.pos, h: l.heli, c: l.cs, t: l.ipT, g: l.ground, d: l.dep })),
+      ),
+    );
+    p.set("own", cfg.own);
+  }
   if (cfg.approachMode === "ip") p.set("ip", cfg.ip);
   else {
     p.set("crs", cfg.course);
@@ -2098,7 +2825,6 @@ $("shareBtn").addEventListener("click", async () => {
   }
   p.set("alt", cfg.agl);
   p.set("gs", cfg.gs);
-  p.set("heli", cfg.heli);
   const url = `${location.origin}${location.pathname}#${p.toString()}`;
   history.replaceState(null, "", url);
   try {
@@ -2128,7 +2854,7 @@ $("slowerBtn").addEventListener("click", () => setSpeed(sim.speedIdx - 1));
 $("fasterBtn").addEventListener("click", () => setSpeed(sim.speedIdx + 1));
 $("timeline").addEventListener("input", (e) => {
   if (!sim.traj) return;
-  sim.t = (parseFloat(e.target.value) / 1000) * sim.traj.total;
+  sim.t = (parseFloat(e.target.value) / 1000) * sim.total;
   sim.prevAlt = null;
 });
 $("hudBtn").addEventListener("click", toggleHud);
@@ -2185,11 +2911,12 @@ setMode("day");
   loading(false);
   mission = computeMission();
   drawRoute(mission);
+  renderAreaList();
   if (mission.ok) flyToOverview(mission, 0);
   else camera.setView({ destination: Cesium.Cartesian3.fromDegrees(10.4, 51.1, 1200000) });
   // Modelle im Hintergrund vorbereiten
-  ensureHeli(cfg.heli).catch((e) => console.error(e));
+  ensureHeli(cfg.lzs[cfg.own]?.heli || "CH53").catch((e) => console.error(e));
 })();
 
 // Für Tests/Debugging
-window.ip2tgt = { viewer, sim, cfg, data, startMission, setView, setMode, geo };
+window.ip2tgt = { viewer, sim, cfg, data, startMission, setView, setMode, geo, computeMission, refreshLzCards, makePlate };

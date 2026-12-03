@@ -3,8 +3,8 @@
 // Windkraftanlagen, Wald/Gehölz sowie Einzelbäume und Baumreihen.
 // Höhen: OSM-Tag "height" wo erfasst, sonst typische Werte (als "geschätzt" markiert).
 
-import { overpassQuery, parseNum } from "./buildings.js?v=21";
-import { treeChunkGlb } from "./models.js?v=21";
+import { overpassQuery, parseNum } from "./buildings.js?v=22";
+import { treeChunkGlb } from "./models.js?v=22";
 
 const Cesium = window.Cesium;
 const DEG = Math.PI / 180;
@@ -261,35 +261,67 @@ const W_OBS = 1200,
   R_OBS = 1800; // Hindernisse: Korridorbreite (±) und Radius um die LZ
 const treeArea = (mobile) => (mobile ? [180, 450] : [260, 650]); // Bäume
 
-/** Overpass-Abfrage für Hindernisse und Vegetation (auch zum Vorab-Laden) */
+function circlePolygon(c, R) {
+  const f = makeFrame({ start: c, tgt: { lat: c.lat + 1e-4, lon: c.lon } });
+  const pts = [];
+  for (let a = 0; a < 360; a += 20) pts.push(f.fromUV(R * Math.cos(a * DEG), R * Math.sin(a * DEG)));
+  return pts.map((p) => `${p.lat.toFixed(6)} ${p.lon.toFixed(6)}`).join(" ");
+}
+
+/**
+ * Overpass-Abfrage für Hindernisse und Vegetation (auch zum Vorab-Laden).
+ * o.extra: weitere Anflüge [{start, tgt}] (andere LZs) – Hindernisse entlang ihrer Route, Bäume um ihre LZ.
+ */
 export function obstacleQuery(m, o) {
   const f = makeFrame(m);
   const [W_TREE, R_TREE] = treeArea(o.mobile);
-  const polyObs = corridorPolygon(f, W_OBS, R_OBS);
-  const polyTree = corridorPolygon(f, W_TREE, R_TREE);
+  const extra = o.extra || [];
+  const polysObs = [corridorPolygon(f, W_OBS, R_OBS), ...extra.map((e) => corridorPolygon(makeFrame(e), W_OBS, R_OBS))];
+  const polysTree = [corridorPolygon(f, W_TREE, R_TREE), ...extra.map((e) => circlePolygon(e.tgt, R_TREE))];
+  const each = (polys, filters) => polys.map((p) => filters.map((x) => `${x}(poly:"${p}");`).join("")).join("");
   const parts = [];
   if (o.obstacles) {
     parts.push(
-      `way["power"~"^(line|minor_line)$"](poly:"${polyObs}")->.lines;`,
+      `(${each(polysObs, ['way["power"~"^(line|minor_line)$"]'])})->.lines;`,
       `.lines out geom;`,
       `node(w.lines)["power"]->.twr;`,
       `.twr out body;`,
-      `(node["man_made"~"^(mast|tower|chimney|water_tower|communications_tower)$"](poly:"${polyObs}");` +
-        `way["man_made"~"^(tower|chimney|water_tower)$"](poly:"${polyObs}");` +
-        `node["generator:source"="wind"](poly:"${polyObs}");` +
-        `node["aerialway"="pylon"](poly:"${polyObs}"););`,
+      `(${each(polysObs, [
+        'node["man_made"~"^(mast|tower|chimney|water_tower|communications_tower)$"]',
+        'way["man_made"~"^(tower|chimney|water_tower)$"]',
+        'node["generator:source"="wind"]',
+        'node["aerialway"="pylon"]',
+      ])});`,
       `out center;`,
     );
   }
   if (o.trees) {
     parts.push(
-      `(way["landuse"="forest"](poly:"${polyTree}");way["natural"="wood"](poly:"${polyTree}");` +
-        `relation["landuse"="forest"](poly:"${polyTree}");relation["natural"="wood"](poly:"${polyTree}");` +
-        `way["natural"="tree_row"](poly:"${polyTree}");node["natural"="tree"](poly:"${polyTree}"););`,
+      `(${each(polysTree, [
+        'way["landuse"="forest"]',
+        'way["natural"="wood"]',
+        'relation["landuse"="forest"]',
+        'relation["natural"="wood"]',
+        'way["natural"="tree_row"]',
+        'node["natural"="tree"]',
+      ])});`,
       `out geom;`,
     );
   }
   return parts.length ? `[out:json][timeout:90];` + parts.join("") : null;
+}
+
+/** Overpass-Abfrage für ein ganzes Rechteck [s, w, n, e] (gespeichertes Planungsgebiet) */
+export function obstacleAreaQuery(bb) {
+  const b = `(${bb.map((x) => x.toFixed(5)).join(",")})`;
+  return (
+    `[out:json][timeout:180];` +
+    `way["power"~"^(line|minor_line)$"]${b}->.lines;.lines out geom;node(w.lines)["power"]->.twr;.twr out body;` +
+    `(node["man_made"~"^(mast|tower|chimney|water_tower|communications_tower)$"]${b};` +
+    `way["man_made"~"^(tower|chimney|water_tower)$"]${b};node["generator:source"="wind"]${b};node["aerialway"="pylon"]${b};);out center;` +
+    `(way["landuse"="forest"]${b};way["natural"="wood"]${b};relation["landuse"="forest"]${b};relation["natural"="wood"]${b};` +
+    `way["natural"="tree_row"]${b};node["natural"="tree"]${b};);out geom;`
+  );
 }
 
 /**
@@ -304,6 +336,8 @@ export async function loadObstacles(scene, m, o) {
   const render = o.render !== false;
   const sampleGround = render ? o.sampleGround : (p) => Promise.resolve(p.map(() => 0));
   const q = obstacleQuery(m, o);
+  // weitere Anflüge (andere LZs): eigene Routen-Koordinatensysteme
+  const extra = (o.extra || []).map((e) => ({ f: makeFrame(e), lz: f.toUV(e.tgt.lat, e.tgt.lon) }));
   const result = {
     primitives: [],
     groups: { obstacles: [], trees: [] },
@@ -317,7 +351,9 @@ export async function loadObstacles(scene, m, o) {
     result.groups[group].push(prim);
   };
   if (!q) return result;
-  const data = await overpassQuery(q, (host) => o.onStatus(`Hindernisse & Vegetation (OSM, ${host}) …`), 95000);
+  const data = o.data
+    ? await o.data
+    : await overpassQuery(q, (host) => o.onStatus(`Hindernisse & Vegetation (OSM, ${host}) …`), 95000);
   const els = data.elements || [];
 
   // --------------------------- Freileitungen ---------------------------
@@ -340,7 +376,18 @@ export async function loadObstacles(scene, m, o) {
   }
 
   o.onStatus("Hindernisse werden aufgebaut …");
-  const inRegion = (u, v, W, R) => (u >= -400 && u <= L && Math.abs(v) <= W) || Math.hypot(u - L, v) <= R;
+  const inOwn = (u, v, W, R) => (u >= -400 && u <= L && Math.abs(v) <= W) || Math.hypot(u - L, v) <= R;
+  // Hindernisse: eigener Korridor oder Korridor eines weiteren Anflugs; Bäume: zusätzlich um weitere LZs
+  const inRegion = (u, v, W, R) => {
+    if (inOwn(u, v, W, R)) return true;
+    if (!extra.length) return false;
+    if (W < W_OBS) return extra.some((e) => Math.hypot(u - e.lz[0], v - e.lz[1]) <= R);
+    const p = f.fromUV(u, v);
+    return extra.some((e) => {
+      const [eu, ev] = e.f.toUV(p.lat, p.lon);
+      return (eu >= -400 && eu <= e.f.L && Math.abs(ev) <= W) || Math.hypot(eu - e.f.L, ev) <= R;
+    });
+  };
 
   // Spannfelder sammeln
   const spans = [];
@@ -474,8 +521,17 @@ export async function loadObstacles(scene, m, o) {
     const gen = (spacing) => {
       const list = [];
       const taken = new Set();
-      const vMax = Math.max(W_TREE, R_TREE);
-      const rows = Math.ceil((2 * vMax) / spacing);
+      let vMin = -Math.max(W_TREE, R_TREE),
+        vMax = -vMin,
+        uMin = -400,
+        uMax = L + R_TREE;
+      for (const e of extra) {
+        vMin = Math.min(vMin, e.lz[1] - R_TREE);
+        vMax = Math.max(vMax, e.lz[1] + R_TREE);
+        uMin = Math.min(uMin, e.lz[0] - R_TREE);
+        uMax = Math.max(uMax, e.lz[0] + R_TREE);
+      }
+      const rows = Math.ceil((vMax - vMin) / spacing);
       const feats = forests.map((el) => {
         const rings =
           el.type === "way"
@@ -487,7 +543,7 @@ export async function loadObstacles(scene, m, o) {
         const conif = leafKind(ft.tags);
         const E = ft.edges;
         for (let r = 0; r <= rows; r++) {
-          const v = -vMax + r * spacing;
+          const v = vMin + r * spacing;
           if (v < ft.minV || v > ft.maxV) continue;
           const xs = [];
           for (let k = 0; k < E.length; k += 4) {
@@ -497,8 +553,8 @@ export async function loadObstacles(scene, m, o) {
           }
           xs.sort((a, b) => a - b);
           for (let k = 0; k + 1 < xs.length; k += 2) {
-            const a = Math.max(xs[k], -400),
-              b = Math.min(xs[k + 1], L + R_TREE);
+            const a = Math.max(xs[k], uMin),
+              b = Math.min(xs[k + 1], uMax);
             for (let c = Math.ceil(a / spacing); c * spacing <= b; c++) {
               const key = r * 100003 + c;
               if (taken.has(key)) continue;
@@ -643,6 +699,25 @@ export async function loadObstacles(scene, m, o) {
     if (!grid.has(k)) grid.set(k, []);
     grid.get(k).push([t.u, t.v, top, r]);
   }
+  // Leiterseile als Strecken (für Höhenprofile beliebiger Routen)
+  const spanWires = spans.map((sp) => {
+    const [au, av] = sp.a.uv,
+      [bu, bv] = sp.b.uv;
+    const len = Math.hypot(bu - au, bv - av);
+    return {
+      au,
+      av,
+      bu,
+      bv,
+      ha: sp.a.base + sp.a.h,
+      hb: sp.b.base + sp.b.h,
+      sag: Math.min(len * (sp.minor ? 0.015 : 0.025), 14),
+      u0: Math.min(au, bu) - 30,
+      u1: Math.max(au, bu) + 30,
+      v0: Math.min(av, bv) - 30,
+      v1: Math.max(av, bv) + 30,
+    };
+  });
   result.profile = (pathPts) =>
     pathPts.map((p) => {
       const [u, v] = f.toUV(p.lat, p.lon);
@@ -660,7 +735,14 @@ export async function loadObstacles(scene, m, o) {
         const r = (q.spec.rotorR || 0) + 15;
         if (Math.hypot(q.uv[0] - u, q.uv[1] - v) < r) h = Math.max(h, q.top);
       }
-      for (const w of wireCross) if (Math.abs(w.s - u) < 30) h = Math.max(h, w.top + 3);
+      for (const sw of spanWires) {
+        if (u < sw.u0 || u > sw.u1 || v < sw.v0 || v > sw.v1) continue;
+        const du = sw.bu - sw.au,
+          dv = sw.bv - sw.av;
+        const t = Math.min(1, Math.max(0, ((u - sw.au) * du + (v - sw.av) * dv) / (du * du + dv * dv || 1)));
+        if (Math.hypot(sw.au + du * t - u, sw.av + dv * t - v) < 30)
+          h = Math.max(h, sw.ha + (sw.hb - sw.ha) * t - 4 * sw.sag * t * (1 - t) + 3);
+      }
       return h;
     });
 

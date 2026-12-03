@@ -2,7 +2,7 @@
 // Erzeugt eine vorab berechnete Trajektorie (zeitlich abgetastet), damit
 // Pause/Spulen jederzeit deterministisch funktioniert.
 
-import { direct } from "./geo.js?v=21";
+import { direct } from "./geo.js?v=22";
 
 export const PHASES = {
   LEADIN: "ANFLUG IP",
@@ -11,6 +11,9 @@ export const PHASES = {
   HOVER: "HOVER",
   DESCENT: "AUFSETZEN",
   LANDED: "SAFE DOWN",
+  LIFTOFF: "ABHEBEN",
+  DEPART: "ABFLUG",
+  OUTBOUND: "ABFLUG",
 };
 
 const DT = 0.05;
@@ -77,16 +80,115 @@ function filtfilt(arr, tau, dt) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Flugweg: Polygonzug (z. B. Start -> IP -> LZ) mit ausgerundeter Kurve an den Zwischenpunkten
+// ---------------------------------------------------------------------------
+
+const R_EARTH = 6371008.8;
+const angDiff = (a, b) => ((b - a + 540) % 360) - 180;
+
+/**
+ * wps: Wegpunkte [{lat, lon}], ds: Abstand der Profilpunkte (m), turnR: Kurvenradius (m).
+ * Liefert { pts: [{s, lat, lon}], length, at(s) -> {lat, lon, crs} } (crs = rechtweisender Kurs).
+ */
+export function makePath(wps, ds, turnR = 0) {
+  const lat0 = wps.reduce((a, p) => a + p.lat, 0) / wps.length;
+  const lon0 = wps.reduce((a, p) => a + p.lon, 0) / wps.length;
+  const ky = R_EARTH * DEG;
+  const kx = Math.cos(lat0 * DEG) * ky;
+  const toXY = (p) => [(p.lon - lon0) * kx, (p.lat - lat0) * ky];
+  const fromXY = (x, y) => ({ lat: lat0 + y / ky, lon: lon0 + x / kx });
+  const xy = wps.map(toXY);
+  const verts = [xy[0]];
+  for (let i = 1; i < xy.length - 1; i++) {
+    const a = xy[i - 1],
+      b = xy[i],
+      c = xy[i + 1];
+    const l1 = Math.hypot(b[0] - a[0], b[1] - a[1]),
+      l2 = Math.hypot(c[0] - b[0], c[1] - b[1]);
+    if (l1 < 1 || l2 < 1) continue;
+    const d1 = [(b[0] - a[0]) / l1, (b[1] - a[1]) / l1],
+      d2 = [(c[0] - b[0]) / l2, (c[1] - b[1]) / l2];
+    const ang = Math.acos(Math.min(1, Math.max(-1, d1[0] * d2[0] + d1[1] * d2[1])));
+    if (ang < 0.5 * DEG || turnR <= 0) {
+      verts.push(b);
+      continue;
+    }
+    const tl = Math.min(turnR * Math.tan(ang / 2), 0.45 * l1, 0.45 * l2);
+    const T1 = [b[0] - d1[0] * tl, b[1] - d1[1] * tl],
+      T2 = [b[0] + d2[0] * tl, b[1] + d2[1] * tl];
+    const n = 24;
+    for (let k = 0; k <= n; k++) {
+      const t = k / n,
+        u = 1 - t;
+      verts.push([u * u * T1[0] + 2 * u * t * b[0] + t * t * T2[0], u * u * T1[1] + 2 * u * t * b[1] + t * t * T2[1]]);
+    }
+  }
+  verts.push(xy[xy.length - 1]);
+  const cum = new Float64Array(verts.length);
+  for (let i = 1; i < verts.length; i++)
+    cum[i] = cum[i - 1] + Math.hypot(verts[i][0] - verts[i - 1][0], verts[i][1] - verts[i - 1][1]);
+  const length = cum[cum.length - 1];
+  const last = verts.length - 1;
+  const segH = (i) => Math.atan2(verts[i + 1][0] - verts[i][0], verts[i + 1][1] - verts[i][1]) / DEG;
+  const vh = new Float64Array(verts.length);
+  for (let i = 0; i <= last; i++) {
+    if (i === 0) vh[i] = segH(0);
+    else if (i === last) vh[i] = segH(last - 1);
+    else {
+      const h1 = segH(i - 1),
+        h2 = segH(i);
+      vh[i] = h1 + angDiff(h1, h2) / 2;
+    }
+  }
+  const at = (s) => {
+    let lo = 0,
+      hi = last;
+    if (s <= 0) hi = 1;
+    else if (s >= length) lo = last - 1;
+    else
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (cum[mid] <= s) lo = mid;
+        else hi = mid;
+      }
+    let a = verts[lo],
+      b = verts[hi],
+      seg = cum[hi] - cum[lo];
+    while (seg < 1e-6 && hi < last) {
+      b = verts[++hi];
+      seg = cum[hi] - cum[lo];
+    }
+    const f = seg > 0 ? (s - cum[lo]) / seg : 0;
+    const p = fromXY(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f);
+    // Kurs an den Stützpunkten gemittelt und linear interpoliert -> ruckfreie Kurve
+    const fc = Math.min(Math.max(f, 0), 1);
+    p.crs = (vh[lo] + angDiff(vh[lo], vh[hi]) * fc + 360) % 360;
+    return p;
+  };
+  const n = Math.max(2, Math.ceil(length / ds) + 1);
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const s = Math.min(i * ds, length);
+    const p = at(s);
+    pts.push({ s, lat: p.lat, lon: p.lon });
+  }
+  return { pts, length, at, ds };
+}
+
+/** Kurvenradius bei Standard-Querneigung (25°) */
+export const turnRadius = (v) => (v * v) / (G0 * Math.tan(25 * DEG));
+
 /**
  * @param {object} p
- *  start {lat,lon}, courseStart (° rw am Startpunkt), length (m, Start->TGT),
- *  sIP (m, Position des IP auf der Bahn), gs (m/s), agl (m), decelDist (m),
- *  hoverH (m), hoverTime (s), descentRate (m/s),
- *  profile {ds, ground: Float64Array, G: Float64Array}, gTGT (m)
+ *  path (makePath: Start -> IP -> LZ), sIP (m, Position des IP auf dem Weg), gs (m/s), agl (m), decelDist (m),
+ *  hoverH (m), hoverTime (s), descentRate (m/s), profile {ds, G} (Bodenreferenz entlang path),
+ *  groundTime (s, Zeit am Boden), dep (makePath ab LZ | null), depProfile {ds, G}, gTGT (m)
  */
 export function buildTrajectory(p) {
   const v0 = p.gs;
-  const D = p.length;
+  const path = p.path;
+  const D = path.length;
   const dDec = Math.min(p.decelDist, D * 0.95);
   const sDec = D - dDec;
   const aDec = (v0 * v0) / (2 * dDec);
@@ -94,16 +196,35 @@ export function buildTrajectory(p) {
   const T2 = v0 / aDec;
   const T3 = p.hoverTime;
   const T4 = Math.max(3, (p.hoverH / p.descentRate) * 1.4);
-  const T5 = 8;
-  const total = T1 + T2 + T3 + T4 + T5;
+  const dep = p.dep || null;
+  const T5 = dep ? Math.max(3, p.groundTime || 0) : 8;
+  // Abflug: senkrecht abheben, auf Abflugkurs drehen, beschleunigen und steigen, dann auf Kurs
+  const hdgIn = path.at(D - 1).crs;
+  const hdgOut = dep ? dep.at(1).crs : hdgIn;
+  const dYaw = angDiff(hdgIn, hdgOut);
+  const Tlift = Math.max(3, (p.hoverH / p.descentRate) * 1.2);
+  const Tturn = dep ? Math.abs(dYaw) / 20 : 0;
+  const T6 = dep ? Tlift + Tturn + 1 : 0;
+  const aAcc = 2.0;
+  const dAcc = dep ? Math.min((v0 * v0) / (2 * aAcc), dep.length * 0.8) : 0;
+  const vAcc = Math.sqrt(2 * aAcc * dAcc);
+  const T7 = dep ? vAcc / aAcc : 0;
+  const T8 = dep ? Math.max(0, (dep.length - dAcc) / Math.max(vAcc, 1)) : 0;
+  const tL = T1 + T2 + T3 + T4; // aufgesetzt
+  const tUp = tL + T5; // Abheben
+  const tDep = tUp + T6; // Beschleunigen
+  const tOut = tDep + T7;
+  const total = tOut + T8;
   const n = Math.ceil(total / DT) + 1;
 
   const t = new Float64Array(n),
     s = new Float64Array(n),
+    sd = new Float64Array(n),
     v = new Float64Array(n);
   const acc = new Float64Array(n),
     agl = new Float64Array(n),
-    w = new Float64Array(n);
+    w = new Float64Array(n),
+    yaw = new Float64Array(n); // Drehung über der LZ (0..1)
   const phase = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     const ti = i * DT;
@@ -111,9 +232,7 @@ export function buildTrajectory(p) {
     if (ti < T1) {
       s[i] = v0 * ti;
       v[i] = v0;
-      acc[i] = 0;
       agl[i] = p.agl;
-      w[i] = 0;
       phase[i] = s[i] < p.sIP ? 0 : 1;
     } else if (ti < T1 + T2) {
       const tau = ti - T1;
@@ -126,90 +245,155 @@ export function buildTrajectory(p) {
       phase[i] = 2;
     } else if (ti < T1 + T2 + T3) {
       s[i] = D;
-      v[i] = 0;
       agl[i] = p.hoverH;
       w[i] = 1;
       phase[i] = 3;
-    } else if (ti < T1 + T2 + T3 + T4) {
+    } else if (ti < tL) {
       const x = (ti - T1 - T2 - T3) / T4;
       s[i] = D;
-      v[i] = 0;
       agl[i] = p.hoverH * (0.5 + 0.5 * Math.cos(Math.PI * x));
       w[i] = 1;
       phase[i] = 4;
-    } else {
+    } else if (ti < tUp || !dep) {
       s[i] = D;
-      v[i] = 0;
-      agl[i] = 0;
       w[i] = 1;
       phase[i] = 5;
+    } else if (ti < tDep) {
+      const tau = ti - tUp;
+      s[i] = D;
+      agl[i] = p.hoverH * smoothstep(tau / Tlift);
+      yaw[i] = Tturn > 0 ? smoothstep((tau - Tlift) / Tturn) : 1;
+      w[i] = 1;
+      phase[i] = 6;
+    } else if (ti < tOut) {
+      const tau = ti - tDep;
+      s[i] = D;
+      sd[i] = 0.5 * aAcc * tau * tau;
+      v[i] = aAcc * tau;
+      acc[i] = aAcc;
+      const r = sd[i] / Math.max(dAcc, 1);
+      agl[i] = p.hoverH + (p.agl - p.hoverH) * smoothstep(r);
+      w[i] = 1 - smoothstep(r);
+      yaw[i] = 1;
+      phase[i] = 7;
+    } else {
+      s[i] = D;
+      sd[i] = dAcc + vAcc * (ti - tOut);
+      v[i] = vAcc;
+      agl[i] = p.agl;
+      yaw[i] = 1;
+      phase[i] = 8;
     }
   }
 
-  // Längslage: Trimmlage abhängig von Fahrt + Verzögerung (Flare)
+  // Längslage: Trimmlage abhängig von Fahrt + Verzögerung (Flare) bzw. Beschleunigung
   const pitchRaw = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const trim = 2 - 6 * Math.pow(v[i] / 41.2, 1.5);
-    const flare = (-Math.atan(acc[i] / G0) * 1.6) / DEG;
-    pitchRaw[i] = phase[i] === 5 ? 0.5 : phase[i] === 4 ? 1.5 : trim + flare;
+    const flare = (-Math.atan(acc[i] / G0) * (acc[i] > 0 ? 0.9 : 1.6)) / DEG;
+    pitchRaw[i] = phase[i] === 5 ? 0.5 : phase[i] === 4 || phase[i] === 6 ? 1.5 : trim + flare;
   }
   const pitch = filtfilt(pitchRaw, 1.0, DT);
-
-  // Bodenreferenz entlang der Bahn
-  const { ds, G } = p.profile;
-  const Gs = new Float64Array(n);
+  // Querlage in Kurven (koordiniert): tan(phi) = v^2 * Kruemmung / g
+  const bankRaw = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    const f = s[i] / ds;
-    const k = Math.min(Math.floor(f), G.length - 2);
-    const fr = Math.min(Math.max(f - k, 0), 1);
-    Gs[i] = G[k] * (1 - fr) + G[k + 1] * fr;
+    if (v[i] < 3) continue;
+    const pth = phase[i] >= 7 && dep ? dep : path;
+    const x = phase[i] >= 7 && dep ? sd[i] : s[i];
+    const k = angDiff(pth.at(x - 10).crs, pth.at(x + 10).crs) * DEG / 20;
+    bankRaw[i] = Math.max(-30, Math.min(30, Math.atan((v[i] * v[i] * k) / G0) / DEG));
   }
+  const bank = filtfilt(bankRaw, 0.8, DT);
 
-  const phaseNames = [PHASES.LEADIN, PHASES.INBOUND, PHASES.DECEL, PHASES.HOVER, PHASES.DESCENT, PHASES.LANDED];
+  // Bodenreferenz entlang der Bahn (Anflug bzw. Abflug)
+  const interp = (prof, x) => {
+    const G = prof.G;
+    const f = x / prof.ds;
+    const k = Math.max(0, Math.min(Math.floor(f), G.length - 2));
+    const fr = Math.min(Math.max(f - k, 0), 1);
+    return G[k] * (1 - fr) + G[k + 1] * fr;
+  };
+  const Gs = new Float64Array(n);
+  for (let i = 0; i < n; i++)
+    Gs[i] = phase[i] >= 7 && p.depProfile ? interp(p.depProfile, sd[i]) : interp(p.profile, s[i]);
+
+  const phaseNames = [
+    PHASES.LEADIN,
+    PHASES.INBOUND,
+    PHASES.DECEL,
+    PHASES.HOVER,
+    PHASES.DESCENT,
+    PHASES.LANDED,
+    PHASES.LIFTOFF,
+    PHASES.DEPART,
+    PHASES.OUTBOUND,
+  ];
 
   return {
     total,
-    times: { ip: p.sIP / v0, decel: T1, hover: T1 + T2, descent: T1 + T2 + T3, landed: T1 + T2 + T3 + T4 },
+    times: {
+      ip: p.sIP / v0,
+      decel: T1,
+      hover: T1 + T2,
+      descent: T1 + T2 + T3,
+      landed: tL,
+      liftoff: dep ? tUp : Infinity,
+      depart: dep ? tDep : Infinity,
+      end: total,
+    },
     length: D,
     sIP: p.sIP,
     params: p,
+    hdgOut,
     /** Zustand zur Zeit tt; gTGT = aktuelle Bodenhöhe am TGT (live nachgeführt) */
     sample(tt, gTGT) {
       const x = Math.min(Math.max(tt / DT, 0), n - 1);
       const i = Math.min(Math.floor(x), n - 2);
       const f = x - i;
       const L = (a) => a[i] * (1 - f) + a[i + 1] * f;
+      const ph = phase[f < 0.5 ? i : i + 1];
       const si = L(s);
-      const pos = direct(p.start.lat, p.start.lon, p.courseStart, si);
+      const sdi = L(sd);
+      let pos, track;
+      if (ph >= 7 && dep) {
+        pos = dep.at(sdi);
+        track = pos.crs;
+      } else {
+        pos = path.at(si);
+        track = ph >= 3 ? hdgIn : pos.crs;
+        if (ph === 6) track = hdgIn + dYaw * L(yaw);
+      }
       const wi = L(w);
       const ground = Gs[i] * (1 - f) + Gs[i + 1] * f;
       const gRef = (1 - wi) * ground + wi * gTGT;
-      const ph = phase[f < 0.5 ? i : i + 1];
       // leichte Turbulenz (deterministisch)
       const vi = L(v);
-      const amp = ph === 5 ? 0 : 0.25 + 0.75 * (vi / v0);
+      const aglNow = L(agl);
+      const onGround = aglNow < 0.3 && (ph === 4 || ph === 5 || ph === 6);
+      const amp = onGround ? 0 : 0.25 + 0.75 * (vi / v0);
       const turbRoll =
         amp * 0.7 * (Math.sin(1.31 * tt) + 0.6 * Math.sin(2.93 * tt + 1.1) + 0.3 * Math.sin(5.17 * tt + 2.3));
       const turbPitch = amp * 0.35 * (Math.sin(1.07 * tt + 0.4) + 0.5 * Math.sin(3.41 * tt + 2.0));
       const turbYaw = amp * 0.3 * Math.sin(0.71 * tt + 0.9);
-      const bob = ph >= 4 ? 0 : amp * 0.25 * Math.sin(0.93 * tt + 0.2);
-      const aglNow = L(agl);
+      const bob = ph >= 4 && ph <= 6 ? 0 : amp * 0.25 * Math.sin(0.93 * tt + 0.2);
       return {
         t: tt,
-        s: si,
+        s: ph >= 7 ? D + sdi : si,
         lat: pos.lat,
         lon: pos.lon,
-        heading: pos.course2 + turbYaw,
-        track: pos.course2,
+        heading: track + turbYaw,
+        track,
         gs: vi,
         agl: aglNow,
         alt: gRef + aglNow + (aglNow > 1 ? bob : 0),
         groundRef: gRef,
         pitch: L(pitch) + turbPitch,
-        roll: turbRoll,
+        roll: L(bank) + turbRoll,
         phase: phaseNames[ph],
         phaseIndex: ph,
+        onGround,
         distToGo: Math.max(0, D - si),
+        distFromLz: sdi,
         distToIP: p.sIP - si,
       };
     },

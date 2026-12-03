@@ -1,7 +1,7 @@
 // 2D-Kartenauswahl für TGT und IP (Leaflet): Klicken, Marker ziehen, Ortssuche, eigene GPS-Position.
 
-import * as geo from "./geo.js?v=21";
-import { bingTile, esriTile } from "./imagery.js?v=21";
+import * as geo from "./geo.js?v=22";
+import { bingTile, esriTile } from "./imagery.js?v=22";
 
 const LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/";
 const $ = (id) => document.getElementById(id);
@@ -72,6 +72,9 @@ const st = {
   lzCircle: null,
   gps: null,
   resolve: null,
+  others: [],
+  othersLayer: null,
+  tgtLabel: "LZ",
 };
 
 let msgTimer;
@@ -177,6 +180,24 @@ function setPoint(which, p) {
   render();
 }
 
+/** weitere Landezonen (nur Anzeige) */
+function renderOthers() {
+  if (!st.othersLayer) st.othersLayer = L.layerGroup().addTo(map);
+  st.othersLayer.clearLayers();
+  for (const o of st.others) {
+    L.circleMarker([o.lat, o.lon], {
+      radius: 7,
+      color: "#000",
+      weight: 2,
+      fillColor: o.color || "#fff",
+      fillOpacity: 0.95,
+      interactive: false,
+    })
+      .bindTooltip(o.label, { permanent: true, direction: "right", offset: [8, 0], className: "map-other" })
+      .addTo(st.othersLayer);
+  }
+}
+
 function render() {
   if (!st.ipSet && st.deriveIp && st.tgt) st.ip = st.deriveIp(st.tgt);
   for (const kind of ["tgt", "ip"]) {
@@ -224,21 +245,21 @@ function render() {
       : [],
   );
 
-  $("mapTgt").textContent = st.tgt ? geo.toMgrs(st.tgt.lat, st.tgt.lon) : "— nicht gesetzt —";
+  $("mapTgt").textContent = (st.tgt ? geo.toMgrs(st.tgt.lat, st.tgt.lon) : "— nicht gesetzt —") + ` (${st.tgtLabel})`;
   $("mapIp").textContent = st.ip
     ? geo.toMgrs(st.ip.lat, st.ip.lon) + (st.ipSet ? "" : " (berechnet)")
     : "— nicht gesetzt —";
   if (st.tgt && st.ip) {
     const inv = geo.inverse(st.ip.lat, st.ip.lon, st.tgt.lat, st.tgt.lon);
     const v = geo.magneticDeclination(st.tgt.lat, st.tgt.lon);
-    $("mapLeg").textContent = `IP→TGT ${geo.fmtCourse(inv.course1 - v)}°M · ${(inv.distance / geo.NM).toFixed(2)} NM`;
+    $("mapLeg").textContent = `IP→${st.tgtLabel} ${geo.fmtCourse(inv.course1 - v)}°M · ${(inv.distance / geo.NM).toFixed(2)} NM`;
   } else $("mapLeg").textContent = "";
   $("mapApply").disabled = !st.tgt;
 }
 
 function fitView() {
-  const pts = [st.tgt, st.ip].filter(Boolean).map((p) => [p.lat, p.lon]);
-  if (pts.length === 2) map.fitBounds(pts, { padding: [60, 60], maxZoom: 15 });
+  const pts = [st.tgt, st.ip, ...st.others].filter(Boolean).map((p) => [p.lat, p.lon]);
+  if (pts.length >= 2) map.fitBounds(pts, { padding: [60, 60], maxZoom: 15 });
   else if (pts.length === 1) map.setView(pts[0], 14);
   else map.setView([51.1, 10.4], 6);
 }
@@ -335,12 +356,17 @@ export async function openMapPicker(opts) {
   st.ip = opts.ip || null;
   st.ipSet = !!opts.ip && !opts.deriveIp;
   st.deriveIp = opts.deriveIp || null;
+  st.others = opts.others || [];
+  st.tgtLabel = opts.tgtLabel || "LZ";
+  document.querySelector('#mapActive button[data-v="tgt"]').innerHTML =
+    `<span class="dot tgt"></span> ${st.tgtLabel} setzen`;
   $("mapSearchInput").value = "";
   $("mapMsg").textContent = "";
   $("mapDlg").showModal();
   if (!map) initMap();
   setActive(opts.active || "tgt");
   map.invalidateSize();
+  renderOthers();
   render();
   fitView();
   if (opts.gps) useGps();

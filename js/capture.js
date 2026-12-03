@@ -6,7 +6,7 @@ const cp = { key: "", img: null, ready: false };
 /** Cockpitrahmen (SVG-Overlay) als Bild in Zielgröße W×H; CSS-Variablen werden aufgelöst */
 function prepareCockpit(W, H) {
   const svg = document.getElementById("cockpit");
-  if (!document.body.classList.contains("view-cockpit") || !svg.firstElementChild) {
+  if (!document.body.classList.contains("view-cockpit") || !document.body.classList.contains("frame-on") || !svg.firstElementChild) {
     cp.key = "";
     cp.ready = false;
     return Promise.resolve(null);
@@ -43,7 +43,7 @@ function prepareCockpit(W, H) {
 
 function compose(ctx, sceneCanvas, W, H) {
   ctx.drawImage(sceneCanvas, 0, 0, W, H);
-  if (cp.ready && cp.img && document.body.classList.contains("view-cockpit")) ctx.drawImage(cp.img, 0, 0, W, H);
+  if (cp.ready && cp.img && document.body.classList.contains("view-cockpit") && document.body.classList.contains("frame-on")) ctx.drawImage(cp.img, 0, 0, W, H);
   const hud = document.getElementById("hud");
   if (hud.width) ctx.drawImage(hud, 0, 0, W, H);
   if (document.body.classList.contains("tube")) {

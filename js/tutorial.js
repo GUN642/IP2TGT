@@ -22,7 +22,21 @@ const STEPS = [
         <li><code>32U NB 20005 62607</code> oder kurz <code>NB 2000 6260</code></li>
         <li><code>51.1146, 9.2858</code> · <code>N51 06.876 E009 17.148</code></li>
       </ul>
-      <p>Daneben: <b>Karte</b> (Punkt auf der Karte wählen) und <b>GPS</b> (aktuellen Standort übernehmen).</p>`,
+      <p>Daneben: <b>Karte</b> (Punkt auf der Karte wählen) und <b>GPS</b> (aktuellen Standort übernehmen).
+      Darunter je LZ: <b>Muster</b>, <b>Callsign</b>, <b>IP-Zeit</b>, <b>Bodenzeit</b> und <b>Abflugkurs</b>.</p>`,
+  },
+  {
+    title: "1b · Mehrere LZs & Deconfliction",
+    img: ["multi.jpg"],
+    html: `<p>Mit <b>＋ Weitere LZ / Luftfahrzeug</b> planst du mehrere Hubschrauber über <b>einen gemeinsamen IP</b> –
+      jeder landet in seiner eigenen LZ.</p>
+      <ul>
+        <li><b>IP-Zeit</b> (+m:ss): wann das Luftfahrzeug den IP passiert, relativ zum ersten.</li>
+        <li><b>Bodenzeit</b>: wie lange es in der LZ steht; danach hebt es ab und fliegt auf dem <b>Abflugkurs</b> weg.</li>
+        <li><b>★ Eigene</b>: das Luftfahrzeug, in dessen Cockpit du sitzt (HUD, Telemetrie).</li>
+      </ul>
+      <p>Im 3D-Anflug fliegen alle gleichzeitig, mit Callsign über dem Luftfahrzeug. Die Box <b>Verkehr</b> zeigt Abstand,
+      Uhrzeit-Position und Höhe der anderen sowie den geringsten Abstand im ganzen Ablauf (⚠ auf der Zeitleiste).</p>`,
   },
   {
     title: "2 · Auf der Karte wählen",
@@ -45,12 +59,12 @@ const STEPS = [
   },
   {
     title: "4 · Flugprofil und Muster",
-    img: ["p_profile.png", "p_heli.png"],
+    img: ["p_profile.png"],
     html: `<ul>
         <li><b>Geländefolgend:</b> hält die eingestellte Radarhöhe über Gelände und Hindernissen.</li>
         <li><b>Konstant über LZ:</b> fliegt gerade in LZ-Elevation + Anflughöhe bis zur Verzögerung.</li>
         <li>Anflughöhe (Standard 100 ft AGL) und Ground Speed (Standard 80 kt) per Regler oder Zahl; unter <i>Erweitert</i> Verzögerungspunkt, Vorlauf, Hover-Höhe und Sinkrate.</li>
-        <li>Muster: <b>CH-53G</b>, <b>CH-47F</b> oder <b>H145M LUH SOF</b>.</li>
+        <li>Muster je LZ: <b>CH-53G</b>, <b>CH-47F</b> oder <b>H145M LUH SOF</b>.</li>
       </ul>`,
   },
   {
@@ -85,10 +99,11 @@ const STEPS = [
   {
     title: "8 · Target Approach Plate",
     img: ["plate.jpg"],
-    html: `<p>Im Panel unter <i>Target Approach Plate</i> Callsign, Sequence, LZ-Name usw. ausfüllen und
-      <b>📄 Approach Plate erstellen</b> wählen.</p>
+    html: `<p>Im Panel unter <i>Target Approach Plate</i> die <b>Landezone</b> wählen (bei mehreren LZs), Sequence,
+      Alternate usw. ergänzen und <b>📄 Approach Plate erstellen</b> wählen. LZ-Name, Callsign und Abflugkurs kommen aus der LZ.</p>
       <ul>
         <li>Links die Strecke IP → TGT mit Distanzmarken, Kurs und Zeit, rechts das LZ-Detail mit Abständen zu Hindernissen.</li>
+        <li>Die übrigen LZs vom selben IP sind gestrichelt eingezeichnet.</li>
         <li>Hintergrund oben umschaltbar: Luftbild (automatisch, Esri, Bing, 3D-Globus), Topo oder OSM.</li>
         <li>Export als <b>PNG</b> oder <b>Drucken/PDF</b> (A4 quer).</li>
       </ul>`,
@@ -100,10 +115,13 @@ const STEPS = [
         <li><b>Screenshot</b> (Kamera-Knopf, Taste S) und <b>Video</b> (REC, Taste V) – die Aufnahme startet am Anfang und endet nach der Landung.</li>
         <li><b>Link</b> im Panel kopiert die Mission als teilbaren Link.</li>
         <li><b>⤓ Als App installieren</b> unter <i>Daten &amp; Darstellung</i> (iPhone: Teilen → Zum Home-Bildschirm).</li>
+        <li><b>📦 Planungsgebiet speichern</b>: Luftbilder, Gelände und OSM-Daten rund um alle Routen einmal laden –
+        danach geht jede Änderung im Gebiet ohne neuen Download (gut bei langsamem Netz).</li>
+        <li>Der Cockpitrahmen ist ausgeblendet (freie Sicht); unter <i>Daten &amp; Darstellung</i> wieder einschaltbar.</li>
       </ul>
       <p class="keys">Tasten: <span class="key">Leertaste</span> Start/Pause · <span class="key">1</span>–<span class="key">4</span> Ansichten ·
       <span class="key">N</span> NVG · <span class="key">H</span> HUD · <span class="key">T</span> 40° · <span class="key">+</span>/<span class="key">−</span> Zeitraffer ·
-      <span class="key">P</span> Panel · <span class="key">F</span> Vollbild · <span class="key">?</span> Tutorial</p>
+      <span class="key">L</span> Callsigns · <span class="key">P</span> Panel · <span class="key">F</span> Vollbild · <span class="key">?</span> Tutorial</p>
       <p class="muted small">Trainings- und Visualisierungswerkzeug – nicht für die reale Einsatz- oder Flugplanung.</p>`,
   },
 ];

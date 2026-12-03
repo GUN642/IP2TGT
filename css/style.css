@@ -83,7 +83,7 @@ body.sim #cesium .cesium-viewer-bottom {
 #cockpit {
   display: none;
 }
-body.view-cockpit #cockpit {
+body.view-cockpit.frame-on #cockpit {
   display: block;
 }
 #hud {
@@ -1277,4 +1277,217 @@ dialog.tut-dlg[open] {
   .tut-foot {
     justify-content: space-between;
   }
+}
+
+/* ---------- Mehrere Landezonen ---------- */
+.lz-count {
+  font: 600 10.5px "JetBrains Mono", monospace;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: var(--muted);
+}
+.lz-card {
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--lzc);
+  border-radius: 12px;
+  padding: 10px 10px 8px;
+  margin-bottom: 10px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.lz-card.own {
+  background: rgba(66, 227, 160, 0.05);
+  border-color: rgba(66, 227, 160, 0.35);
+  border-left-color: var(--lzc);
+}
+.lz-head {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.lz-badge {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--lzc);
+  color: #0b0f14;
+  font: 800 12px "JetBrains Mono", monospace;
+}
+.lz-head .lz-name {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  font-weight: 700;
+}
+.lz-head .icon-btn {
+  height: 34px;
+  min-width: 34px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.lz-head .lz-own {
+  white-space: nowrap;
+}
+.lz-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0 8px;
+  margin-top: 8px;
+}
+.lz-grid .field {
+  margin-bottom: 6px;
+  min-width: 0;
+}
+.lz-grid .field > span {
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lz-grid .w3 {
+  grid-column: span 3;
+}
+.lz-grid .w2 {
+  grid-column: span 2;
+}
+.lz-grid input,
+.lz-grid select {
+  padding: 8px 9px;
+  font-size: 13px;
+}
+.lz-sum {
+  font: 500 11.5px/1.55 "JetBrains Mono", monospace;
+  color: var(--muted);
+}
+.lz-sum b {
+  color: var(--text);
+}
+.lz-sum .e {
+  color: var(--danger);
+}
+#lzAdd {
+  margin-top: 0;
+}
+.hint {
+  margin: 0 0 8px;
+}
+@media (max-width: 480px) {
+  .lz-grid .w2 {
+    grid-column: span 3;
+  }
+  .lz-grid .w2:last-child {
+    grid-column: span 6;
+  }
+}
+
+/* ---------- Verkehr / Deconfliction ---------- */
+#traffic {
+  position: fixed;
+  z-index: 9;
+  top: 12px;
+  right: 12px;
+  width: 270px;
+  padding: 8px 10px 6px;
+}
+.tr-head {
+  all: unset;
+  cursor: pointer;
+  display: block;
+  width: 100%;
+  font: 800 10.5px "JetBrains Mono", monospace;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+#traffic.collapsed #trafficList {
+  display: none;
+}
+.tr-row {
+  border-left: 3px solid var(--lzc);
+  padding: 3px 0 4px 8px;
+  margin-bottom: 4px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  font: 600 11px/1.35 "JetBrains Mono", monospace;
+}
+.tr-row b {
+  color: var(--lzc);
+}
+.tr-type {
+  color: var(--muted);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tr-live,
+.tr-min {
+  grid-column: span 2;
+}
+.tr-min {
+  color: var(--muted);
+  font-weight: 500;
+}
+.tr-live.amber,
+.tr-min.amber {
+  color: var(--amber);
+}
+.tr-live.red,
+.tr-min.red {
+  color: var(--danger);
+}
+#marks i.warn {
+  background: var(--amber);
+}
+#marks i.warn.red {
+  background: var(--danger);
+}
+@media (max-width: 860px) {
+  #traffic {
+    width: 230px;
+    top: auto !important;
+    bottom: 150px;
+  }
+}
+
+/* ---------- Gespeicherte Planungsgebiete ---------- */
+.area-list {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.area-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.area-row > div {
+  flex: 1;
+  min-width: 0;
+}
+.area-row.on {
+  border-color: rgba(66, 227, 160, 0.5);
+}
+#loadCancel {
+  margin-top: 10px;
+}
+.leaflet-tooltip.map-other {
+  background: rgba(10, 14, 18, 0.85);
+  color: #fff;
+  border: 0;
+  box-shadow: none;
+  font: 700 11px "JetBrains Mono", monospace;
+  padding: 2px 6px;
+}
+.leaflet-tooltip.map-other::before {
+  display: none;
 }

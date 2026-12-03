@@ -26,7 +26,7 @@
       rel="stylesheet"
     />
     <link href="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
-    <link href="css/style.css?v=21" rel="stylesheet" />
+    <link href="css/style.css?v=22" rel="stylesheet" />
     <script src="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Cesium.js"></script>
   </head>
   <body>
@@ -53,58 +53,23 @@
         </div>
         <div>
           <h1>IP <span>→</span> TGT</h1>
-          <p>Hubschrauber-Anflugsimulator · <span class="ver">v21</span></p>
+          <p>Hubschrauber-Anflugsimulator · <span class="ver">v22</span></p>
         </div>
         <button id="tutBtn" class="icon-btn" title="Tutorial / Anleitung (?)" aria-label="Tutorial öffnen">?</button>
         <button id="panelClose" class="icon-btn" title="Panel einklappen (P)">⟨</button>
       </header>
 
       <div class="scroll">
-        <section>
-          <h2><span class="dot tgt"></span>Landezone (TGT / LZ)</h2>
-          <div class="coord-input">
-            <input
-              id="tgtInput"
-              type="text"
-              spellcheck="false"
-              autocomplete="off"
-              placeholder="z. B. 32U MA 77269 51009 oder N50 06.654 E008 40.926"
-            />
-            <button class="icon-btn pick" data-pick="tgt" title="Auf Karte wählen">
-              <svg
-                viewBox="0 0 24 24"
-                width="19"
-                height="19"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linejoin="round"
-              >
-                <path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" />
-                <path d="M9 4v14M15 6v14" />
-              </svg>
-            </button>
-            <button class="icon-btn gps" data-gps="tgt" title="Aktuelle Position übernehmen (GPS)">
-              <svg
-                viewBox="0 0 24 24"
-                width="19"
-                height="19"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-              >
-                <circle cx="12" cy="12" r="6" />
-                <circle cx="12" cy="12" r="2" fill="currentColor" />
-                <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
-              </svg>
-            </button>
-          </div>
-          <div class="coord-meta" id="tgtMeta"></div>
+        <section id="lzSection">
+          <h2><span class="dot tgt"></span>Landezonen (TGT / LZ)<span class="spacer"></span><span class="lz-count" id="lzCount"></span></h2>
+          <div id="lzList"></div>
+          <button id="lzAdd" class="btn ghost wide" title="Weiteres Luftfahrzeug mit eigener LZ – gemeinsamer IP">
+            ＋ Weitere LZ / Luftfahrzeug
+          </button>
         </section>
 
         <section>
-          <h2><span class="dot ip"></span>Anflug</h2>
+          <h2><span class="dot ip"></span>Anflug über gemeinsamen IP</h2>
           <div class="seg" id="approachMode">
             <button data-v="ip" class="on">IP-Koordinate</button>
             <button data-v="course">Kurs &amp; Distanz</button>
@@ -180,15 +145,12 @@
 
         <section>
           <h2>Target Approach Plate</h2>
+          <label class="field" id="plLzRow" hidden
+            ><span>Landezone für die Plate</span><select id="plLzSel"></select
+          ></label>
           <div class="grid2">
             <label class="field"
-              ><span>LZ-Name</span><input id="plLz" type="text" placeholder="z. B. LZ EAGLE"
-            /></label>
-            <label class="field"
-              ><span>Callsign</span><input id="plCallsign" type="text" placeholder="z. B. HAWK 11"
-            /></label>
-            <label class="field"
-              ><span>Sequence</span><input id="plSequence" type="text" placeholder="z. B. 1 / 2"
+              ><span>Sequence</span><input id="plSequence" type="text" placeholder="auto (Reihenfolge am IP)"
             /></label>
             <label class="field"
               ><span>Alternate LZ</span><input id="plAlternate" type="text" placeholder="z. B. LZ FALCON"
@@ -197,11 +159,8 @@
               ><span>LZ-Durchmesser (m)</span
               ><input id="plDiameter" type="number" min="10" max="400" step="5" value="60"
             /></label>
-            <label class="field"
-              ><span>Abflugkurs (°M, leer = wie Anflug)</span
-              ><input id="plDep" type="number" min="0" max="360" step="1" placeholder="—"
-            /></label>
           </div>
+          <p class="muted small hint">LZ-Name, Callsign und Abflugkurs kommen aus der jeweiligen LZ oben.</p>
           <label class="field"
             ><span>Remarks</span><input id="plRemarks" type="text" placeholder="z. B. Hochspannungsleitung N"
           /></label>
@@ -298,15 +257,6 @@
         </section>
 
         <section>
-          <h2>Hubschrauber</h2>
-          <div class="seg big" id="heliType">
-            <button data-v="CH53" class="on"><b>CH-53G</b><small>6-Blatt Hauptrotor</small></button>
-            <button data-v="CH47"><b>CH-47F</b><small>Tandemrotor</small></button>
-            <button data-v="H145"><b>H145M</b><small>LUH SOF · Fenestron</small></button>
-          </div>
-        </section>
-
-        <section>
           <h2>Daten &amp; Darstellung</h2>
           <label class="field">
             <span>Geodaten-Quelle</span>
@@ -339,10 +289,25 @@
             <label class="check"><input id="obstShow" type="checkbox" checked /> Leitungen, Masten, Windräder</label>
             <label class="check"><input id="shadows" type="checkbox" checked /> Schatten</label>
             <label class="check"><input id="routeShow" type="checkbox" checked /> Route &amp; Marker</label>
+            <label class="check"><input id="labelsShow" type="checkbox" checked /> Callsigns über Luftfahrzeugen</label>
+            <label class="check"
+              ><input id="cockpitFrame" type="checkbox" /> Cockpitrahmen (verdeckt Sicht nach vorn/unten)</label
+            >
           </div>
           <button id="keysBtn" class="link-btn">🔑 API-Schlüssel (Cesium ion / Google) …</button>
           <button id="installBtn" class="link-btn" hidden>⤓ Als App installieren</button>
           <button id="tutBtn2" class="link-btn">📘 Tutorial / Anleitung öffnen</button>
+        </section>
+
+        <section>
+          <h2>Planungsgebiet offline speichern</h2>
+          <p class="muted small hint">
+            Lädt Luftbilder, Gelände und OSM-Daten (Gebäude, Leitungen, Masten, Wald) für das Gebiet um alle Routen
+            einmal herunter. Änderungen innerhalb des Gebiets (LZ verschieben, Höhe, Speed …) laden danach nichts mehr
+            neu – ideal bei langsamer Verbindung. Am besten im WLAN speichern.
+          </p>
+          <button id="areaSave" class="btn ghost wide">📦 Planungsgebiet speichern</button>
+          <div id="areaList" class="area-list"></div>
         </section>
       </div>
 
@@ -365,6 +330,11 @@
         <div><label>DIST</label><b id="tDist">—</b><i class="du">NM</i></div>
         <div><label>ETE</label><b id="tEte">—</b><i>mm:ss</i></div>
       </div>
+    </div>
+
+    <div id="traffic" class="glass" hidden>
+      <button id="trafficHead" class="tr-head" title="Ein-/ausklappen">VERKEHR · DECONFLICTION</button>
+      <div id="trafficList"></div>
     </div>
 
     <!-- ===================== Steuerleiste ===================== -->
@@ -413,6 +383,7 @@
         <div>
           <b id="loadTitle">Mission wird vorbereitet</b>
           <p id="loadText">…</p>
+          <button id="loadCancel" class="btn ghost" hidden>Abbrechen</button>
         </div>
       </div>
     </div>
@@ -477,6 +448,7 @@
     <dialog id="plateDlg" class="glass plate-dlg">
       <div class="map-head">
         <b class="plate-title">Target Approach Plate</b>
+        <select id="plLzDlg" class="plate-map" title="Landezone" hidden></select>
         <select id="plMapDlg" class="plate-map" title="Kartenhintergrund">
           <option value="aerial">Luftbild (auto)</option>
           <option value="esri">Luftbild Esri</option>
@@ -543,6 +515,6 @@
       </div>
     </dialog>
 
-    <script type="module" src="js/app.js?v=21"></script>
+    <script type="module" src="js/app.js?v=22"></script>
   </body>
 </html>

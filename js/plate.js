@@ -1,8 +1,8 @@
 // Target Approach Plate: Kopfzeile, links Strecke IP -> TGT (Kurs oben), rechts LZ-Detail
 // mit LZ-Kreis, An-/Abflug und Abstandsmaßen zu Hindernissen. Zeichnung auf Canvas.
 
-import * as geo from "./geo.js?v=21";
-import { isBlankImage } from "./imagery.js?v=21";
+import * as geo from "./geo.js?v=22";
+import { isBlankImage } from "./imagery.js?v=22";
 
 const DEG = Math.PI / 180;
 const R_EARTH = 6371008.8;
@@ -500,6 +500,30 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
       ctx.restore();
     }
   }
+  // Weitere LZs vom selben IP (Deconfliction): gestrichelter Anflug + Markierung
+  const inRect = (q, r) => q.x > r.x + 8 && q.x < r.x + r.w - 8 && q.y > r.y + 8 && q.y < r.y + r.h - 8;
+  for (const o of P.others || []) {
+    const q = projL(o.lat, o.lon);
+    if (!inRect(q, left)) continue;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left.x, left.y, left.w, left.h);
+    ctx.clip();
+    ctx.strokeStyle = "rgba(255,255,255,0.85)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([12, 9]);
+    ctx.beginPath();
+    ctx.moveTo(ipP.x, ipP.y);
+    ctx.lineTo(q.x, q.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(q.x, q.y, 11, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    labelBox(ctx, `${o.name}${o.cs ? " · " + o.cs : ""}`, q.x + 18, q.y, { size: 16, bg: "rgba(0,0,0,0.75)", fg: "#fff" });
+  }
   // TGT-Kreis + IP-Quadrat
   ctx.strokeStyle = Y;
   ctx.lineWidth = 3.5;
@@ -558,6 +582,23 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
   ctx.arc(c.x, c.y, 10, 0, Math.PI * 2);
   ctx.fill();
   labelBox(ctx, "TGT", c.x - rPx - 50, c.y, { anchor: "right" });
+  // Weitere LZs im Detailausschnitt
+  for (const o of P.others || []) {
+    const q = projR(o.lat, o.lon);
+    if (!inRect(q, right)) continue;
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(q.x, q.y, Math.max(12, rPx * 0.6), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    labelBox(ctx, `${o.name}${o.cs ? " · " + o.cs : ""}`, q.x + Math.max(12, rPx * 0.6) + 10, q.y, {
+      size: 16,
+      bg: "rgba(0,0,0,0.75)",
+      fg: "#fff",
+    });
+  }
   // Abstandsmaße zu Hindernissen
   const RED = "#e00000";
   for (const cl of lzClearances(P, R)) {

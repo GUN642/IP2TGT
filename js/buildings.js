@@ -183,7 +183,13 @@ function overpassRound(q, onTry, timeoutMs) {
   });
 }
 
-export function overpassQuery(q, onTry = () => {}, timeoutMs = 60000) {
+export function overpassQuery(q, onTry = () => {}, timeoutMs = 60000, opts = {}) {
+  if (opts.store === false)
+    // große Gebietsabfragen: weder Zwischenspeicher noch Speicher (der Aufrufer legt sie selbst ab)
+    return overpassRound(q, onTry, timeoutMs).catch(async () => {
+      await new Promise((r) => setTimeout(r, 3000));
+      return overpassRound(q, onTry, timeoutMs);
+    });
   if (!memCache.has(q)) {
     const p = (async () => {
       const cached = await cacheGet(q);
@@ -205,10 +211,24 @@ export function overpassQuery(q, onTry = () => {}, timeoutMs = 60000) {
   return memCache.get(q);
 }
 
-/** Overpass-Abfrage für Gebäude im Polygon (Array [lat, lon]) */
+const polyList = (p) => (Array.isArray(p[0][0]) ? p : [p]);
+const polyStr = (polygon) => polygon.map(([la, lo]) => `${la.toFixed(6)} ${lo.toFixed(6)}`).join(" ");
+
+/** Overpass-Abfrage für Gebäude im Polygon (Array [lat, lon]) oder in mehreren Polygonen */
 export function buildingQuery(polygon) {
-  const poly = polygon.map(([la, lo]) => `${la.toFixed(6)} ${lo.toFixed(6)}`).join(" ");
-  return `[out:json][timeout:40];(way["building"](poly:"${poly}");relation["building"]["type"="multipolygon"](poly:"${poly}"););out geom qt 20000;`;
+  const sel = polyList(polygon)
+    .map((p) => {
+      const s = polyStr(p);
+      return `way["building"](poly:"${s}");relation["building"]["type"="multipolygon"](poly:"${s}");`;
+    })
+    .join("");
+  return `[out:json][timeout:40];(${sel});out geom qt 20000;`;
+}
+
+/** Gebäude in einem Rechteck [s, w, n, e] (gespeichertes Planungsgebiet) */
+export function buildingAreaQuery(bb) {
+  const b = `(${bb.map((x) => x.toFixed(5)).join(",")})`;
+  return `[out:json][timeout:180][maxsize:536870912];(way["building"]${b};relation["building"]["type"="multipolygon"]${b};);out geom qt;`;
 }
 
 /**
@@ -218,7 +238,11 @@ export function buildingQuery(polygon) {
  * ohne sampleGround auch ohne Bodenhöhen.
  */
 export async function loadOsmBuildings(polygon, sampleGround, onStatus = () => {}, opts = {}) {
-  const data = await overpassQuery(buildingQuery(polygon), (host) => onStatus(`OSM-Gebäude werden geladen (${host}) …`));
+  const data = opts.data
+    ? await opts.data
+    : await overpassQuery(buildingQuery(polygon), (host) => onStatus(`OSM-Gebäude werden geladen (${host}) …`));
+  // Daten eines gespeicherten Gebiets: nur Gebäude im Korridor übernehmen
+  const polys = opts.data ? polyList(polygon) : null;
 
   const footprints = [];
   for (const el of data.elements || []) {
@@ -246,6 +270,7 @@ export async function loadOsmBuildings(polygon, sampleGround, onStatus = () => {
         minLo = Math.min(minLo, b);
         maxLo = Math.max(maxLo, b);
       }
+      if (polys && !polys.some((p) => pointInRing(la / ring.length, lo / ring.length, p))) continue;
       footprints.push({
         ring,
         centroid: { lat: la / ring.length, lon: lo / ring.length },
