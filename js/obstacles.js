@@ -3,8 +3,8 @@
 // Windkraftanlagen, Wald/Gehölz sowie Einzelbäume und Baumreihen.
 // Höhen: OSM-Tag "height" wo erfasst, sonst typische Werte (als "geschätzt" markiert).
 
-import { overpassQuery, parseNum } from "./buildings.js?v=27";
-import { treeChunkGlb } from "./models.js?v=27";
+import { overpassQuery, parseNum } from "./buildings.js?v=28";
+import { treeChunkGlb } from "./models.js?v=28";
 
 const Cesium = window.Cesium;
 const DEG = Math.PI / 180;

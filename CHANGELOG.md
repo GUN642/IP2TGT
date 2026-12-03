@@ -2,6 +2,10 @@
 
 Alle Änderungen an IP2TGT. Die App zeigt nach einem Update einmalig die Neuerungen an; der vollständige Changelog ist in der App über die Versionsnummer oben im Planungspanel oder „📋 Changelog“ erreichbar.
 
+## v28 – Rote Querstriche an großen Hubschraubern (2026-12-03)
+
+- Hubschraubersymbole CH-53 und CH-47 auf der Approach Plate mit den roten Querstrichen über und unter dem Symbol (wie in der CH-53-Vorlage), bei allen Chalk-Nummern.
+
 ## v27 – TAP als PowerPoint · Symbole · Maschinen wechseln (2026-12-03)
 
 - Approach Plate als PowerPoint (⬇ PowerPoint): Kopfzeile als Tabelle, Karten als Bilder, alle Linien, Kreise, Beschriftungen und Symbole als einzelne, bearbeitbare Objekte.

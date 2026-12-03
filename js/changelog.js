@@ -3,6 +3,14 @@
 
 export const CHANGELOG = [
   {
+    version: 28,
+    date: "2026-12-03",
+    title: "Rote Querstriche an großen Hubschraubern",
+    items: [
+      "Hubschraubersymbole CH-53 und CH-47 auf der Approach Plate mit den roten Querstrichen über und unter dem Symbol (wie in der CH-53-Vorlage), bei allen Chalk-Nummern.",
+    ],
+  },
+  {
     version: 27,
     date: "2026-12-03",
     title: "TAP als PowerPoint · Symbole · Maschinen wechseln",

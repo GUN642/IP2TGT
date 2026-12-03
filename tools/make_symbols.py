@@ -62,17 +62,34 @@ def mark(im, chalk, cx, cy, size, nose, width):
     out.alpha_composite(big)
     return out
 
+RED = (230, 0, 0, 255)
+# Rote Querstriche großer Hubschrauber (wie Vorlage CH-53 Chalk 1/2): Lage in Metern zur Rotormitte
+BAR_W, BAR_T = 17.7, 0.8  # Breite, Strichstärke
+
+def bars(im, cx, cy, mpp, top_m, bottom_m):
+    """waagerechte rote Striche bei top_m (vor der Rotormitte) und bottom_m (dahinter)"""
+    S = 4
+    big = Image.new("RGBA", (im.width * S, im.height * S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    for ym in (top_m, -bottom_m):
+        y = (cy - ym / mpp) * S
+        x0, x1 = (cx - BAR_W / 2 / mpp) * S, (cx + BAR_W / 2 / mpp) * S
+        t = BAR_T / mpp * S / 2
+        d.rectangle([x0, y - t, x1, y + t], fill=RED)
+    big = big.resize(im.size, Image.LANCZOS)
+    out = im.copy()
+    out.alpha_composite(big)
+    return out
+
 # ---- CH-53 (Rotor 24,08 m) ----
 ch = {1: ("ad6b6094", 318, 313, 606), 2: ("d6895db5", 333.5, 349, 583), 3: ("11dd128c", 353.5, 349, 583)}
 for k, (f, cx, cy, span) in ch.items():
     im = Image.open(f"{SRC}/{f}-image.png").convert("RGBA")
+    if k == 3:  # Vorlage ohne rote Striche: wie bei Chalk 1/2 ergänzen
+        im = bars(im, cx, cy, 24.08 / span, 10.85, 13.8)
     save(im, f"ch53_{k}", "CH53", k, cx, cy, 24.08 / span)
+# Grundsymbol (Chalk 4 und ab 5): Vorlage Chalk 1 ohne gelbe Linie, rote Striche bleiben
 base = deyellow(Image.open(f"{SRC}/ad6b6094-image.png").convert("RGBA"))
-# rote Hilfslinien der Vorlage gehören nicht zum Grundsymbol
-a = np.array(base).astype(int)
-red = (a[..., 0] > 180) & (a[..., 1] < 80) & (a[..., 2] < 80)
-a[red] = [0, 0, 0, 0]
-base = Image.fromarray(a.astype(np.uint8), "RGBA")
 save(base, "ch53_0", "CH53", 0, 318, 313, 24.08 / 606)
 save(mark(base, 4, 318, 313, 303, 0, 14), "ch53_4", "CH53", 4, 318, 313, 24.08 / 606)
 
@@ -86,7 +103,7 @@ save(mark(lb, 3, 156, 153, 118, 0, 10), "luh_3", "H145", 3, 156, 153, 11.0 / 294
 
 # ---- CH-47F (2 x Rotor 18,29 m, Rotorabstand 11,94 m, Rumpf 15,5 x 3,8 m) ----
 PPM = 25  # Pixel pro Meter
-W, H = int(19.2 * PPM), int(31.5 * PPM)
+W, H = int(19.2 * PPM), int(33.0 * PPM)
 S = 4
 cx, cy = W / 2, H / 2
 img = Image.new("RGBA", (W * S, H * S), (0, 0, 0, 0))
@@ -119,6 +136,8 @@ for hy, ang0 in ((sep, 90), (-sep, 30)):
     r = 0.55 * PPM * S
     d.ellipse([hx - r, hyp - r, hx + r, hyp + r], fill=(70, 73, 78, 255))
 ch47 = img.resize((W, H), Image.LANCZOS)
+# rote Querstriche knapp vor dem vorderen und hinter dem hinteren Rotorkreis
+ch47 = bars(ch47, cx, cy, 1 / PPM, sep + R + 0.6, sep + R + 0.6)
 save(ch47, "ch47_0", "CH47", 0, cx, cy, 1 / PPM)
 for k in (1, 2, 3, 4):
     if k == 1 or k == 2:
