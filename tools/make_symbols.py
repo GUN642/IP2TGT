@@ -94,12 +94,12 @@ save(base, "ch53_0", "CH53", 0, 318, 313, 24.08 / 606)
 save(mark(base, 4, 318, 313, 303, 0, 14), "ch53_4", "CH53", 4, 318, 313, 24.08 / 606)
 
 # ---- LUH H145M (Rotor 11,0 m) ----
-luh = {1: ("28e4520f", 156, 153, 294), 2: ("0185b2b4", 152, 153, 286), 4: ("20918e1e", 156.5, 153, 295)}
-for k, (f, cx, cy, span) in luh.items():
-    save(Image.open(f"{SRC}/{f}-image.png").convert("RGBA"), f"luh_{k}", "H145", k, cx, cy, 11.0 / span)
+# Markierungen liegen immer ÜBER dem Hubschrauber (in den Vorlagen teils unter den Rotorblättern):
+# Grundsymbol ohne Gelb, Markierung in Lage und Größe wie in den Vorlagen darübergelegt
 lb = deyellow(Image.open(f"{SRC}/28e4520f-image.png").convert("RGBA"))
 save(lb, "luh_0", "H145", 0, 156, 153, 11.0 / 294)
-save(mark(lb, 3, 156, 153, 118, 0, 10), "luh_3", "H145", 3, 156, 153, 11.0 / 294)
+for k in (1, 2, 3, 4):
+    save(mark(lb, k, 156, 153, 118 if k == 3 else 130, 8, 10), f"luh_{k}", "H145", k, 156, 153, 11.0 / 294)
 
 # ---- CH-47F (2 x Rotor 18,29 m, Rotorabstand 11,94 m, Rumpf 15,5 x 3,8 m) ----
 PPM = 25  # Pixel pro Meter
@@ -136,15 +136,39 @@ for hy, ang0 in ((sep, 90), (-sep, 30)):
     r = 0.55 * PPM * S
     d.ellipse([hx - r, hyp - r, hx + r, hyp + r], fill=(70, 73, 78, 255))
 ch47 = img.resize((W, H), Image.LANCZOS)
-# rote Querstriche knapp vor dem vorderen und hinter dem hinteren Rotorkreis
-ch47 = bars(ch47, cx, cy, 1 / PPM, sep + R + 0.6, sep + R + 0.6)
+# rote Querstriche wie bei der CH-53: knapp vor Nase bzw. hinter dem Heck (innerhalb der Rotorkreise),
+# die gelbe Markierung spannt genau dazwischen
+BAR47 = 11.5
+ch47 = bars(ch47, cx, cy, 1 / PPM, BAR47, BAR47)
 save(ch47, "ch47_0", "CH47", 0, cx, cy, 1 / PPM)
+
+def mark_span(im, chalk, cx, cy, ppm, top_m, bot_m, width):
+    """Chalk-Markierung, die oben und unten direkt an die roten Querstriche grenzt (wie CH-53-Dreieck)"""
+    S = 4
+    big = Image.new("RGBA", (im.width * S, im.height * S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    w = int(width * S)
+    yt = (cy - (top_m - BAR_T / 2) * ppm) * S + w / 2  # Innenkante oberer Strich
+    yb = (cy + (bot_m - BAR_T / 2) * ppm) * S - w / 2  # Innenkante unterer Strich
+    hw = (BAR_W / 2) * ppm * S - w / 2  # halbe Breite = Strichbreite
+    X = cx * S
+    if chalk in (1, 2):
+        d.line([(X, yt - w / 2), (X, yb + w / 2)], fill=Y, width=w)
+    if chalk == 2:
+        ym = cy * S
+        d.line([(X - hw * 0.8, ym), (X + hw * 0.8, ym)], fill=Y, width=w)
+    if chalk == 3:
+        pts = [(X, yt), (X + hw, yb), (X - hw, yb)]
+        d.line(pts + [pts[0], pts[1]], fill=Y, width=w, joint="curve")
+    if chalk == 4:
+        d.rectangle([X - hw * 0.8, yt - w / 2, X + hw * 0.8, yb + w / 2], outline=Y, width=w)
+    big = big.resize(im.size, Image.LANCZOS)
+    out = im.copy()
+    out.alpha_composite(big)
+    return out
+
 for k in (1, 2, 3, 4):
-    if k == 1 or k == 2:
-        s = mark(ch47, k, cx, cy, 6.9 * PPM, cy - 7.8 * PPM, 14)
-    else:
-        s = mark(ch47, k, cx, cy, (8.4 if k == 3 else 7.2) * PPM, 0, 14)
-    save(s, f"ch47_{k}", "CH47", k, cx, cy, 1 / PPM)
+    save(mark_span(ch47, k, cx, cy, PPM, BAR47, BAR47, 14), f"ch47_{k}", "CH47", k, cx, cy, 1 / PPM)
 
 with open("js/symbols.js", "w") as f:
     f.write("// Hubschraubersymbole für die Target Approach Plate (erzeugt mit tools/make_symbols.py).\n")

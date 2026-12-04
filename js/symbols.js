@@ -44,6 +44,14 @@ export const SYMBOLS = {
   }
  },
  "H145": {
+  "0": {
+   "src": "img/sym/luh_0.png",
+   "cx": 156,
+   "cy": 153,
+   "mpp": 0.03741,
+   "w": 333,
+   "h": 389
+  },
   "1": {
    "src": "img/sym/luh_1.png",
    "cx": 156,
@@ -54,22 +62,6 @@ export const SYMBOLS = {
   },
   "2": {
    "src": "img/sym/luh_2.png",
-   "cx": 152,
-   "cy": 153,
-   "mpp": 0.03846,
-   "w": 325,
-   "h": 389
-  },
-  "4": {
-   "src": "img/sym/luh_4.png",
-   "cx": 156.5,
-   "cy": 153,
-   "mpp": 0.03729,
-   "w": 334,
-   "h": 389
-  },
-  "0": {
-   "src": "img/sym/luh_0.png",
    "cx": 156,
    "cy": 153,
    "mpp": 0.03741,
@@ -78,6 +70,14 @@ export const SYMBOLS = {
   },
   "3": {
    "src": "img/sym/luh_3.png",
+   "cx": 156,
+   "cy": 153,
+   "mpp": 0.03741,
+   "w": 333,
+   "h": 389
+  },
+  "4": {
+   "src": "img/sym/luh_4.png",
    "cx": 156,
    "cy": 153,
    "mpp": 0.03741,

@@ -1,9 +1,9 @@
 // Target Approach Plate: Kopfzeile, links Strecke IP -> TGT (Kurs oben), rechts LZ-Detail
 // mit LZ-Kreis, An-/Abflug und Abstandsmaßen zu Hindernissen. Zeichnung auf Canvas.
 
-import * as geo from "./geo.js?v=32";
-import { isBlankImage } from "./imagery.js?v=32";
-import { SYMBOLS } from "./symbols.js?v=32";
+import * as geo from "./geo.js?v=33";
+import { isBlankImage } from "./imagery.js?v=33";
+import { SYMBOLS } from "./symbols.js?v=33";
 
 const DEG = Math.PI / 180;
 const R_EARTH = 6371008.8;

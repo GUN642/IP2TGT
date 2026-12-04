@@ -2,6 +2,12 @@
 
 Alle Änderungen an IP2TGT. Die App zeigt nach einem Update einmalig die Neuerungen an; der vollständige Changelog ist in der App über die Versionsnummer oben im Planungspanel oder „📋 Changelog“ erreichbar.
 
+## v33 – SEQUENCE als Callsigns · Symbole CH-47 und H145M (2026-12-04)
+
+- Approach Plate: SEQUENCE zeigt die Anflugreihenfolge als Callsigns (z. B. „HAWK 11 › HAWK 12 › HAWK 13“) statt nur einer Zahl.
+- Hubschraubersymbol CH-47: rote Querstriche wie bei der CH-53 knapp vor Nase und Heck; die gelbe Markierung (Linie, Kreuz, Dreieck, Rechteck) grenzt direkt an die roten Striche.
+- Hubschraubersymbol H145M: die gelbe Markierung liegt jetzt über dem Hubschrauber statt unter den Rotorblättern.
+
 ## v32 – Overshoot-Pfeile in 3D · TAP ohne Verdeckungen · CH-47 grau (2026-12-04)
 
 - Approach Plate: der Go-around-Pfeil liegt jetzt in der untersten Ebene und verdeckt nichts mehr.

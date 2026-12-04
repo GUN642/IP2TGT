@@ -1,23 +1,23 @@
 // IP2TGT – Hauptanwendung: UI, Szenen-Setup, Kameras, Simulationsschleife.
 
-import * as geo from "./geo.js?v=32";
-import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=32";
-import { getHelicopterDef } from "./models.js?v=32";
-import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=32";
-import { VisualMode } from "./nvg.js?v=32";
-import { Hud } from "./hud.js?v=32";
-import { mountCockpit, moveCockpit } from "./cockpit.js?v=32";
-import { createCapture } from "./capture.js?v=32";
-import { initTutorial } from "./tutorial.js?v=32";
-import { initChangelog, APP_VERSION } from "./changelog.js?v=32";
-import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=32";
-import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=32";
-import { loadObstacles, obstacleQuery } from "./obstacles.js?v=32";
-import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=32";
-import { renderPlate } from "./plate.js?v=32";
-import { googleTile, googleImageryProvider, setImageryKeys } from "./imagery.js?v=32";
-import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=32";
-import { SkyFx } from "./skyfx.js?v=32";
+import * as geo from "./geo.js?v=33";
+import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=33";
+import { getHelicopterDef } from "./models.js?v=33";
+import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=33";
+import { VisualMode } from "./nvg.js?v=33";
+import { Hud } from "./hud.js?v=33";
+import { mountCockpit, moveCockpit } from "./cockpit.js?v=33";
+import { createCapture } from "./capture.js?v=33";
+import { initTutorial } from "./tutorial.js?v=33";
+import { initChangelog, APP_VERSION } from "./changelog.js?v=33";
+import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=33";
+import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=33";
+import { loadObstacles, obstacleQuery } from "./obstacles.js?v=33";
+import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=33";
+import { renderPlate } from "./plate.js?v=33";
+import { googleTile, googleImageryProvider, setImageryKeys } from "./imagery.js?v=33";
+import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=33";
+import { SkyFx } from "./skyfx.js?v=33";
 
 const Cesium = window.Cesium;
 const { NM, FT, KT } = geo;
@@ -1535,9 +1535,11 @@ function refreshPlateLzSelect(legs) {
 
 /** Reihenfolge am IP (für SEQUENCE, falls nicht eingetragen) */
 const ipOrder = (m) => [...m.legs].sort((a, b) => a.ipT - b.ipT || a.i - b.i);
-function autoSequence(m, leg) {
-  const order = ipOrder(m);
-  return `${order.indexOf(leg) + 1} / ${order.length}`;
+/** SEQUENCE: Anflugreihenfolge am IP als Callsigns (ohne Callsign: LZ-Name) */
+function autoSequence(m) {
+  return ipOrder(m)
+    .map((l) => l.cs || l.name)
+    .join(" › ");
 }
 /** Chalk-Nummer = Reihenfolge am IP */
 const chalkOf = (m, leg) => ipOrder(m).indexOf(leg) + 1;
@@ -1572,7 +1574,7 @@ async function makePlate() {
     const P = {
       header: {
         callsign: m.cs,
-        sequence: cfg.plSequence || (mAll.legs.length > 1 ? autoSequence(mAll, m) : ""),
+        sequence: cfg.plSequence || (mAll.legs.length > 1 ? autoSequence(mAll) : ""),
         alternate: cfg.plAlternate,
         lz: m.name,
         grid: geo.toMgrs(m.tgt.lat, m.tgt.lon),
@@ -3251,7 +3253,7 @@ $("platePptx").addEventListener("click", async () => {
   const b = $("platePptx");
   b.disabled = true;
   try {
-    const { exportPlatePptx } = await import("./pptx.js?v=32");
+    const { exportPlatePptx } = await import("./pptx.js?v=33");
     await exportPlatePptx(lastVector, plateName);
   } catch (e) {
     console.error(e);

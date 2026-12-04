@@ -3,6 +3,16 @@
 
 export const CHANGELOG = [
   {
+    version: 33,
+    date: "2026-12-04",
+    title: "SEQUENCE als Callsigns · Symbole CH-47 und H145M",
+    items: [
+      "Approach Plate: SEQUENCE zeigt die Anflugreihenfolge als Callsigns (z. B. „HAWK 11 › HAWK 12 › HAWK 13“) statt nur einer Zahl.",
+      "Hubschraubersymbol CH-47: rote Querstriche wie bei der CH-53 knapp vor Nase und Heck; die gelbe Markierung (Linie, Kreuz, Dreieck, Rechteck) grenzt direkt an die roten Striche.",
+      "Hubschraubersymbol H145M: die gelbe Markierung liegt jetzt über dem Hubschrauber statt unter den Rotorblättern.",
+    ],
+  },
+  {
     version: 32,
     date: "2026-12-04",
     title: "Overshoot-Pfeile in 3D · TAP ohne Verdeckungen · CH-47 grau",
