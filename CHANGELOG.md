@@ -2,6 +2,13 @@
 
 Alle Änderungen an IP2TGT. Die App zeigt nach einem Update einmalig die Neuerungen an; der vollständige Changelog ist in der App über die Versionsnummer oben im Planungspanel oder „📋 Changelog“ erreichbar.
 
+## v32 – Overshoot-Pfeile in 3D · TAP ohne Verdeckungen · CH-47 grau (2026-12-04)
+
+- Approach Plate: der Go-around-Pfeil liegt jetzt in der untersten Ebene und verdeckt nichts mehr.
+- Approach Plate links: Uhrzeit-/Sonne-/Mond-Kasten, Beschriftungen und Nordpfeil weichen Routen und Landezonen aus (wählen z. B. eine andere Ecke).
+- 3D: Solange ein Luftfahrzeug in der LZ steht oder schwebt, zeigt ein Pfeil in seiner Farbe das Overshoot heading (mit Callsign und °M) – fürs Briefing sieht man auf einen Blick, wer wohin abfliegt.
+- CH-47F jetzt grau (wie H145M) und mit Luftbetankungssonde vorne rechts wie die MH-47G.
+
 ## v31 – Hover pro LZ (2026-12-04)
 
 - Im Hover bleiben ist jetzt pro LZ einstellbar (Häkchen und Hover-Höhe in ft direkt in der LZ-Karte).

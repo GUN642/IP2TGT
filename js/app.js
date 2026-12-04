@@ -1,23 +1,23 @@
 // IP2TGT – Hauptanwendung: UI, Szenen-Setup, Kameras, Simulationsschleife.
 
-import * as geo from "./geo.js?v=31";
-import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=31";
-import { getHelicopterDef } from "./models.js?v=31";
-import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=31";
-import { VisualMode } from "./nvg.js?v=31";
-import { Hud } from "./hud.js?v=31";
-import { mountCockpit, moveCockpit } from "./cockpit.js?v=31";
-import { createCapture } from "./capture.js?v=31";
-import { initTutorial } from "./tutorial.js?v=31";
-import { initChangelog, APP_VERSION } from "./changelog.js?v=31";
-import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=31";
-import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=31";
-import { loadObstacles, obstacleQuery } from "./obstacles.js?v=31";
-import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=31";
-import { renderPlate } from "./plate.js?v=31";
-import { googleTile, googleImageryProvider, setImageryKeys } from "./imagery.js?v=31";
-import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=31";
-import { SkyFx } from "./skyfx.js?v=31";
+import * as geo from "./geo.js?v=32";
+import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=32";
+import { getHelicopterDef } from "./models.js?v=32";
+import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=32";
+import { VisualMode } from "./nvg.js?v=32";
+import { Hud } from "./hud.js?v=32";
+import { mountCockpit, moveCockpit } from "./cockpit.js?v=32";
+import { createCapture } from "./capture.js?v=32";
+import { initTutorial } from "./tutorial.js?v=32";
+import { initChangelog, APP_VERSION } from "./changelog.js?v=32";
+import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=32";
+import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=32";
+import { loadObstacles, obstacleQuery } from "./obstacles.js?v=32";
+import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=32";
+import { renderPlate } from "./plate.js?v=32";
+import { googleTile, googleImageryProvider, setImageryKeys } from "./imagery.js?v=32";
+import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=32";
+import { SkyFx } from "./skyfx.js?v=32";
 
 const Cesium = window.Cesium;
 const { NM, FT, KT } = geo;
@@ -1715,6 +1715,7 @@ async function startMission() {
     let levelWarn = "";
     await hideAllAircraft();
     labelColl.removeAll();
+    osSource.entities.removeAll();
     sim.fleet = m.legs.map((leg, k) => {
       const A = take(leg.path.pts.length);
       const Dp = take(leg.dep.pts.length - 1);
@@ -1757,6 +1758,7 @@ async function startMission() {
         leg,
         obj,
         traj,
+        osArrow: makeOvershootArrow(leg, Dp.g, gTGT, ds),
         own: leg.i === m.ownIdx,
         gTGT,
         gTGT0: gTGT,
@@ -1833,6 +1835,63 @@ async function startMission() {
 // ---------------------------------------------------------------------------
 // Fokus: Kamera, HUD und Telemetrie folgen einem wählbaren Luftfahrzeug
 // ---------------------------------------------------------------------------
+
+// Overshoot heading im 3D-Bild: Pfeil von der LZ in Abflugrichtung, sichtbar solange das
+// Luftfahrzeug in der LZ steht bzw. schwebt (Briefing: wer fliegt wohin ab)
+const osSource = new Cesium.CustomDataSource("overshoot");
+viewer.dataSources.add(osSource);
+const OS_FROM = 28,
+  OS_TO = 320; // m ab LZ-Mitte
+function makeOvershootArrow(leg, depGround, gTGT, ds) {
+  const g = (d) => {
+    const f = d / ds;
+    const k = Math.min(Math.floor(f), depGround.length - 1);
+    const a = k <= 0 ? gTGT : depGround[k - 1],
+      b = depGround[Math.min(k, depGround.length - 1)] ?? a;
+    return isFinite(a) && isFinite(b) ? a + (b - a) * (f - k) : gTGT;
+  };
+  const pts = [];
+  for (let d = OS_FROM; d <= OS_TO; d += 12) {
+    const p = geo.direct(leg.tgt.lat, leg.tgt.lon, leg.depTrue, d);
+    // knapp über Grund, an der LZ etwas höher (über dem Rumpf sichtbar)
+    pts.push(Cesium.Cartesian3.fromDegrees(p.lon, p.lat, Math.max(g(d), gTGT - 30) + 5));
+  }
+  const c = Cesium.Color.fromCssColorString(leg.color);
+  const tip = geo.direct(leg.tgt.lat, leg.tgt.lon, leg.depTrue, OS_TO + 15);
+  const e = osSource.entities.add({
+    show: false,
+    polyline: {
+      positions: pts,
+      width: 26,
+      arcType: Cesium.ArcType.NONE,
+      material: new Cesium.PolylineArrowMaterialProperty(c.withAlpha(0.95)),
+      depthFailMaterial: new Cesium.PolylineArrowMaterialProperty(c.withAlpha(0.45)),
+    },
+    position: Cesium.Cartesian3.fromDegrees(tip.lon, tip.lat, Math.max(g(OS_TO), gTGT - 30) + 8),
+    label: {
+      text: `${leg.cs || leg.name}  ${geo.fmtCourse(leg.depMag)}°M`,
+      font: '700 15px "JetBrains Mono", monospace',
+      fillColor: Cesium.Color.WHITE,
+      outlineColor: Cesium.Color.BLACK,
+      outlineWidth: 3,
+      style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+      showBackground: true,
+      backgroundColor: c.withAlpha(0.55),
+      backgroundPadding: new Cesium.Cartesian2(7, 4),
+      verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+      disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      scaleByDistance: new Cesium.NearFarScalar(300, 1, 8000, 0.6),
+    },
+  });
+  return e;
+}
+function updateOvershootArrows() {
+  for (const ac of sim.fleet) {
+    if (!ac.osArrow) continue;
+    const T = ac.traj.times;
+    ac.osArrow.show = sim.t >= T.hover && sim.t < T.liftoff + 2 && !capturing;
+  }
+}
 
 const AC_LINGER = 20; // s nach dem Abheben bis zum Einfrieren
 const CAM_TRANS_MS = 2500; // Dauer der Kamerafahrt zur LZ
@@ -2327,6 +2386,7 @@ scene.preUpdate.addEventListener(() => {
     if (ac === sim.focusAc) ownMats = mats;
   }
   checkFocusEnd();
+  updateOvershootArrows();
   const st = sim.focusAc.lastSt;
   sim.lastSt = st;
   updateCamera(st, ownMats);
@@ -2761,6 +2821,7 @@ function exitSim() {
   sim.lastSt = null;
   hideAllAircraft();
   labelColl.removeAll();
+  osSource.entities.removeAll();
   sim.fleet = [];
   $("traffic").hidden = true;
   document.body.classList.remove("sim", "tube", "view-cockpit", "view-chase", "view-lz");
@@ -3190,7 +3251,7 @@ $("platePptx").addEventListener("click", async () => {
   const b = $("platePptx");
   b.disabled = true;
   try {
-    const { exportPlatePptx } = await import("./pptx.js?v=31");
+    const { exportPlatePptx } = await import("./pptx.js?v=32");
     await exportPlatePptx(lastVector, plateName);
   } catch (e) {
     console.error(e);

@@ -3,6 +3,17 @@
 
 export const CHANGELOG = [
   {
+    version: 32,
+    date: "2026-12-04",
+    title: "Overshoot-Pfeile in 3D · TAP ohne Verdeckungen · CH-47 grau",
+    items: [
+      "Approach Plate: der Go-around-Pfeil liegt jetzt in der untersten Ebene und verdeckt nichts mehr.",
+      "Approach Plate links: Uhrzeit-/Sonne-/Mond-Kasten, Beschriftungen und Nordpfeil weichen Routen und Landezonen aus (wählen z. B. eine andere Ecke).",
+      "3D: Solange ein Luftfahrzeug in der LZ steht oder schwebt, zeigt ein Pfeil in seiner Farbe das Overshoot heading (mit Callsign und °M) – fürs Briefing sieht man auf einen Blick, wer wohin abfliegt.",
+      "CH-47F jetzt grau (wie H145M) und mit Luftbetankungssonde vorne rechts wie die MH-47G.",
+    ],
+  },
+  {
     version: 31,
     date: "2026-12-04",
     title: "Hover pro LZ",

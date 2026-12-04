@@ -1,9 +1,9 @@
 // Target Approach Plate: Kopfzeile, links Strecke IP -> TGT (Kurs oben), rechts LZ-Detail
 // mit LZ-Kreis, An-/Abflug und Abstandsmaßen zu Hindernissen. Zeichnung auf Canvas.
 
-import * as geo from "./geo.js?v=31";
-import { isBlankImage } from "./imagery.js?v=31";
-import { SYMBOLS } from "./symbols.js?v=31";
+import * as geo from "./geo.js?v=32";
+import { isBlankImage } from "./imagery.js?v=32";
+import { SYMBOLS } from "./symbols.js?v=32";
 
 const DEG = Math.PI / 180;
 const R_EARTH = 6371008.8;
@@ -380,6 +380,36 @@ async function drawMap(ctx, rect, center, courseDeg, mpp, tiles) {
 
 // bereits platzierte Beschriftungen (Überlappungen vermeiden)
 let placed = [];
+// Freihaltezonen (Routen, LZs): Beschriftungen und Kästen weichen ihnen aus
+let keep = [];
+const keepSeg = (a, b, pad = 7) => keep.push({ a, b, pad });
+const keepCirc = (c, r) => keep.push({ c, r });
+function hitsKeep(r) {
+  for (const k of keep) {
+    if (k.c) {
+      const nx = Math.max(r.x, Math.min(k.c.x, r.x + r.w)),
+        ny = Math.max(r.y, Math.min(k.c.y, r.y + r.h));
+      if (Math.hypot(nx - k.c.x, ny - k.c.y) < k.r) return true;
+    } else if (clipSeg(k.a, k.b, { x: r.x - k.pad, y: r.y - k.pad, w: r.w + 2 * k.pad, h: r.h + 2 * k.pad })) return true;
+  }
+  return false;
+}
+const insideClip = (r) => !clipR || (r.x >= clipR.x + 3 && r.y >= clipR.y + 3 && r.x + r.w <= clipR.x + clipR.w - 3 && r.y + r.h <= clipR.y + clipR.h - 3);
+/** freie Position für einen Kasten w × h nahe (bx, by): ohne Überlappung mit Beschriftungen und Freihaltezonen */
+function freeSpot(bx, by, w, h, cands = []) {
+  const ok = (x, y) => {
+    const r = { x, y, w, h };
+    return !overlaps(r) && !hitsKeep(r) && insideClip(r);
+  };
+  for (const c of cands) if (ok(c.x, c.y)) return c;
+  if (!keep.length) return null;
+  const tries = [];
+  for (const fy of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.5, -2.5, 3.3, -3.3, 4.2, -4.2])
+    for (const fx of [0, 0.5, -0.5, 1, -1, 1.6, -1.6]) tries.push([fx * (w + 20), fy * h]);
+  tries.sort((p, q) => Math.hypot(p[0], p[1] * 1.6) - Math.hypot(q[0], q[1] * 1.6));
+  for (const [dx, dy] of tries) if (ok(bx + dx, by + dy)) return { x: bx + dx, y: by + dy };
+  return null;
+}
 const overlaps = (r) =>
   placed.some((p) => r.x < p.x + p.w + 4 && r.x + r.w + 4 > p.x && r.y < p.y + p.h + 4 && r.y + r.h + 4 > p.y);
 
@@ -413,7 +443,13 @@ function labelBox(ctx, text, x, y, opt = {}) {
     bx -= w;
     by -= h / 2;
   } else by -= h / 2;
-  for (let i = 0; i < 12 && overlaps({ x: bx, y: by, w, h }); i++) by += h * 0.55;
+  // Alternativpositionen (z. B. andere Ecke) als linke obere Ecke des Kastens
+  const cands = (opt.cands || []).map((c) => ({ x: c.anchor === "right" ? c.x - w : c.x, y: c.y - (c.top ? 0 : h / 2) }));
+  const f = freeSpot(bx, by, w, h, cands);
+  if (f) {
+    bx = f.x;
+    by = f.y;
+  } else for (let i = 0; i < 12 && overlaps({ x: bx, y: by, w, h }); i++) by += h * 0.55;
   placed.push({ x: bx, y: by, w, h });
   rec({ t: "box", x: bx, y: by, w, h, lines, size: fs, bg: opt.bg || "#ffff00", fg: opt.fg || "#000", border: opt.border || "#000" });
   ctx.save();
@@ -662,6 +698,7 @@ export async function renderPlate(canvas, P, onStatus = () => {}) {
 
 async function renderPlateInner(canvas, P, onStatus, alive) {
   placed = [];
+  keep = [];
   V = [];
   clipR = null;
   const basemap = ["topo", "osm", "globe"].includes(P.basemap) ? P.basemap : "aerial";
@@ -739,18 +776,33 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
   const projL = await drawMap(ctx, left, mid, P.courseTrue, mppL, tiles);
   recPanelImage(ctx, left);
   clipR = left;
-  drawObstacles(ctx, projL, left, P, false);
   const ipP = projL(P.ip.lat, P.ip.lon);
   const tgtP = projL(P.tgt.lat, P.tgt.lon);
   const Y = "#ffff00";
-  // Anflug unterhalb des IP
   const ipIn = { x: ipP.x - (tgtP.x - ipP.x) * 0.08, y: ipP.y - (tgtP.y - ipP.y) * 0.08 };
-  line(ctx, ipIn, { x: ipP.x, y: ipP.y + 18 }, Y, 3, true);
-  line(ctx, ipP, tgtP, Y, 3.5);
-  // Abflug
   const depEnd = geo.direct(P.tgt.lat, P.tgt.lon, P.depTrue, L * 0.07);
   const dP = projL(depEnd.lat, depEnd.lon);
   const rT = Math.max(16, (P.lzDiameter / 2 / mppL) * 1.0);
+  // Freihaltezonen links: eigene Route, LZ, IP, Abflug sowie Routen/LZs/Overshoots der anderen
+  keepSeg(ipIn, ipP);
+  keepSeg(ipP, tgtP, 9);
+  keepSeg(tgtP, dP);
+  keepCirc(tgtP, rT + 6);
+  keepCirc(ipP, 34);
+  for (const o of P.others || []) {
+    const q = projL(o.lat, o.lon);
+    keepSeg(ipP, q, 5);
+    keepCirc(q, 16);
+    if (isFinite(o.depTrue)) {
+      const e = geo.direct(o.lat, o.lon, o.depTrue, L * 0.06);
+      keepSeg(q, projL(e.lat, e.lon), 5);
+    }
+  }
+  drawObstacles(ctx, projL, left, P, false);
+  // Anflug unterhalb des IP
+  line(ctx, ipIn, { x: ipP.x, y: ipP.y + 18 }, Y, 3, true);
+  line(ctx, ipP, tgtP, Y, 3.5);
+  // Abflug
   const dir = Math.atan2(dP.y - tgtP.y, dP.x - tgtP.x);
   line(ctx, { x: tgtP.x + Math.cos(dir) * rT, y: tgtP.y + Math.sin(dir) * rT }, dP, Y, 3, true);
   labelBox(ctx, depTxt, dP.x + 16, dP.y + 6);
@@ -819,7 +871,22 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
       size: 18,
     });
   }
-  northIndicator(ctx, left.x + left.w * 0.74, left.y + left.h - 70, 44, P.courseTrue);
+  {
+    // Nordpfeil: erste freie Position (unten rechts, unten links, oben rechts, oben links)
+    const nr = 44 * 1.25;
+    const spots = [
+      [left.x + left.w * 0.74, left.y + left.h - 70],
+      [left.x + left.w * 0.26, left.y + left.h - 70],
+      [left.x + left.w - 80, left.y + left.h * 0.5],
+      [left.x + 80, left.y + left.h * 0.5],
+    ];
+    const sp = spots.find(([x, y]) => {
+      const r = { x: x - nr, y: y - nr, w: 2 * nr, h: 2 * nr };
+      return !hitsKeep(r) && !overlaps(r);
+    }) || spots[0];
+    placed.push({ x: sp[0] - nr, y: sp[1] - nr, w: 2 * nr, h: 2 * nr });
+    northIndicator(ctx, sp[0], sp[1], 44, P.courseTrue);
+  }
   // Anflugzeit, Sonne & Mond (Briefing)
   if (P.astro && P.astro.length) {
     const fs = 17;
@@ -828,7 +895,16 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
     const hBox = lines * fs * 1.15 + 8;
     const warnIdx = P.astro.findIndex((l) => l.startsWith("!"));
     const txt = P.astro.map((l) => l.replace(/^!/, "")).join("\n");
-    const box = labelBox(ctx, txt, left.x + 12, left.y + 12 + hBox / 2, { size: fs, bg: "#ffffff" });
+    const box = labelBox(ctx, txt, left.x + 12, left.y + 12 + hBox / 2, {
+      size: fs,
+      bg: "#ffffff",
+      cands: [
+        { x: left.x + 12, y: left.y + 12, top: true },
+        { x: left.x + left.w - 12, y: left.y + 12, top: true, anchor: "right" },
+        { x: left.x + 12, y: left.y + left.h - 12 - hBox },
+        { x: left.x + left.w - 12, y: left.y + left.h - 12 - hBox, anchor: "right" },
+      ].map((c) => (c.top ? c : { ...c, top: true })),
+    });
     if (warnIdx >= 0) {
       // Warnzeile rot hinterlegen
       const lh = fs * 1.15;
@@ -852,6 +928,9 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
   const projR = await drawMap(ctx, right, center, P.courseTrue, mppR, tiles);
   recPanelImage(ctx, right);
   clipR = right;
+  keep = [];
+  // Go around der Formation (links/rechts herum): unterste Ebene, alles andere liegt darüber
+  if (P.goAround === "left" || P.goAround === "right") goAroundArrow(ctx, right, P.goAround);
   drawObstacles(ctx, projR, right, P, true);
   const c = projR(P.tgt.lat, P.tgt.lon);
   const rPx = R / mppR;
@@ -906,8 +985,6 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
       size: 20,
     });
   }
-  // Go around der Formation (links/rechts herum)
-  if (P.goAround === "left" || P.goAround === "right") goAroundArrow(ctx, right, P.goAround);
   // Maßstab
   const sb = viewM > 400 ? 100 : 50;
   const sbx = right.x + right.w - 40 - sb / mppR,

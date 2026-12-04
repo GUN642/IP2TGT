@@ -526,7 +526,7 @@ function buildCH53() {
 function buildCH47() {
   const body = new Mesh();
   const paint = bodyPaint(
-    C.olive,
+    C.luh,
     (x, y, z) =>
       (x > 6.9 && z > 2.3 && x < 8.05) ||
       (x > 5.6 && x < 7.0 && z > 2.55 && z < 3.35 && Math.abs(y) > 1.25) ||
@@ -557,7 +557,7 @@ function buildCH47() {
         { x: -4.3, hw: 0.42, zb: 0.92, zt: 2.0, yc: s * 1.8, n: 3.5 },
         { x: -5.0, hw: 0.15, zb: 1.05, zt: 1.7, yc: s * 1.55, n: 3 },
       ],
-      C.olive,
+      C.luh,
       14,
     );
     // Triebwerke am hinteren Pylon
@@ -569,11 +569,11 @@ function buildCH47() {
         { x: -6.4, hw: 0.52, zb: 3.45, zt: 4.5, yc: s * 1.75, n: 2.2 },
         { x: -7.1, hw: 0.35, zb: 3.6, zt: 4.35, yc: s * 1.75, n: 2 },
       ],
-      C.oliveDark,
+      C.luhDark,
       14,
     );
     cylinder(body, [-3.02, s * 1.75, 3.98], "x", 0.32, 0.06, C.black, 12);
-    box(body, -4.8, s * 1.45, 3.95, 1.2, 0.5, 0.3, C.oliveDark);
+    box(body, -4.8, s * 1.45, 3.95, 1.2, 0.5, 0.3, C.luhDark);
     // Fahrwerk: vorne Doppelrad, hinten Einzelrad
     for (const d of [0.22, -0.22]) wheel(body, 4.2, s * (1.55 + d), 0.45, 0.28);
     box(body, 4.2, s * 1.55, 0.85, 0.3, 0.25, 0.55, C.metal);
@@ -589,12 +589,12 @@ function buildCH47() {
       { x: 5.0, hw: 0.85, zb: 3.6, zt: 4.35, n: 3 },
       { x: 3.6, hw: 0.4, zb: 3.65, zt: 3.8, n: 3 },
     ],
-    C.olive,
+    C.luh,
     18,
   );
   cylinder(body, [6.0, 0, 4.45], "z", 0.25, 0.5, C.greyDark, 12);
   // Rückenverkleidung (Wellentunnel)
-  box(body, 0, 0, 3.82, 8.0, 0.75, 0.3, C.oliveDark);
+  box(body, 0, 0, 3.82, 8.0, 0.75, 0.3, C.luhDark);
   // Hinterer Pylon (hoch)
   loft(
     body,
@@ -604,10 +604,16 @@ function buildCH47() {
       { x: -6.9, hw: 1.0, zb: 3.65, zt: 5.45, n: 3.2 },
       { x: -7.85, hw: 0.75, zb: 3.6, zt: 5.1, n: 3 },
     ],
-    C.olive,
+    C.luh,
     18,
   );
   cylinder(body, [-5.9, 0, 5.6], "z", 0.25, 0.4, C.greyDark, 12);
+  // Luftbetankungssonde (wie MH-47G): rechts außen, über die Nase hinaus bis vor die Rotorkreisebene
+  const PY = -1.42;
+  tube(body, [4.6, PY, 2.55], [8.1, PY, 2.62], 0.11, C.luhDark, 10);
+  tube(body, [8.1, PY, 2.62], [15.4, PY + 0.05, 2.95], 0.085, C.luhDark, 10);
+  cylinder(body, [15.55, PY + 0.05, 2.96], "x", 0.12, 0.35, C.metal, 10);
+  for (const x of [5.0, 6.4, 7.7]) box(body, x, PY + 0.12, 2.5, 0.18, 0.28, 0.16, C.luhDark);
 
   const mkRotor = () => {
     const m = new Mesh();
