@@ -3,6 +3,14 @@
 
 export const CHANGELOG = [
   {
+    version: 35,
+    date: "2026-12-04",
+    title: "Hinweis auf Hot LZ",
+    items: [
+      "Neu im Planungspanel ganz unten: Hinweis auf <b>Hot LZ</b>, den Hubschrauber-Simulator zum Selberfliegen in Google-3D-Gelände (öffnet in neuem Tab).",
+    ],
+  },
+  {
     version: 34,
     date: "2026-12-04",
     title: "Betankungssonde der CH-47 auf Tankhöhe",

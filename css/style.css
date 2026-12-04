@@ -1879,3 +1879,42 @@ dialog.cl-dlg[open] {
   background: rgba(255, 255, 255, 0.07);
   border-radius: 0 6px 6px 0;
 }
+
+/* ---------- Hinweis auf Hot LZ (dezent, am Ende des Planungspanels) ---------- */
+.promo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 12px;
+  line-height: 1.45;
+  transition: border-color 0.15s, background 0.15s;
+}
+.promo:hover,
+.promo:focus-visible {
+  border-color: rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.06);
+}
+.promo b {
+  color: var(--text);
+}
+.promo > b {
+  font-size: 13px;
+}
+.promo-tag {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+.promo-go {
+  align-self: flex-end;
+  color: var(--accent, #42e3a0);
+  font-weight: 600;
+}

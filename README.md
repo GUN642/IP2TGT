@@ -128,3 +128,7 @@ js/wmm2025.js       WMM2025-Koeffizienten (NOAA/BGS, gemeinfrei)
 ## Hinweis
 
 Trainings- und Visualisierungswerkzeug. Gelände-, Hindernis- und Luftbilddaten können veraltet, ungenau oder unvollständig sein (OSM ist nicht vollständig: nicht jede Leitung, jeder Mast oder Baum ist erfasst, Höhen sind teils geschätzt; es ersetzt keine amtlichen Luftfahrthindernisdaten). **Nicht für die reale Einsatz- oder Flugplanung verwenden.**
+
+## Auch interessant: Hot LZ
+
+**[Hot LZ – Hubschrauber-Einsätze](https://gun642.github.io/Medevac-sim/)** ist ein Hubschrauber-Simulator zum Selberfliegen: MEDEVAC-, CSAR- und Transporteinsätze mit H145M, CH-53GS oder CH-47 an jedem Ort der Welt in fotorealistischem Google-3D-Gelände, mit echten Gebäuden, Bäumen und Leitungen als Hindernissen – im Browser oder als Android-App. IP2TGT verlinkt darauf dezent am Ende des Planungspanels.

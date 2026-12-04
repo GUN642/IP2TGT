@@ -2,6 +2,10 @@
 
 Alle Änderungen an IP2TGT. Die App zeigt nach einem Update einmalig die Neuerungen an; der vollständige Changelog ist in der App über die Versionsnummer oben im Planungspanel oder „📋 Changelog“ erreichbar.
 
+## v35 – Hinweis auf Hot LZ (2026-12-04)
+
+- Neu im Planungspanel ganz unten: Hinweis auf Hot LZ, den Hubschrauber-Simulator zum Selberfliegen in Google-3D-Gelände (öffnet in neuem Tab).
+
 ## v34 – Betankungssonde der CH-47 auf Tankhöhe (2026-12-04)
 
 - CH-47F: Luftbetankungssonde sitzt jetzt wie bei der MH-47G auf Höhe des rechten Seitentanks (nicht mehr auf Cockpithöhe) und ragt von dort weit über die Nase hinaus.
