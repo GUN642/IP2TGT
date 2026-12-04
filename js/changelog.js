@@ -3,6 +3,15 @@
 
 export const CHANGELOG = [
   {
+    version: 31,
+    date: "2026-12-04",
+    title: "Hover pro LZ",
+    items: [
+      "<b>Im Hover bleiben</b> ist jetzt pro LZ einstellbar (Häkchen und Hover-Höhe in ft direkt in der LZ-Karte).",
+      "Mit Hover endet der Anflug direkt in der eingestellten Hover-Höhe (statt in 10 ft und anschließendem Steigen); zur Landung weiterhin 10 ft, dann senkrecht aufsetzen.",
+    ],
+  },
+  {
     version: 30,
     date: "2026-12-04",
     title: "Ground time · Overshoot heading · Hover-Option · Go around auf der TAP",

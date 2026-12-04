@@ -1687,6 +1687,31 @@ dialog.cl-dlg[open] {
   padding: 8px 9px;
   font-size: 13px;
 }
+.lz-hov {
+  grid-column: span 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+}
+.lz-hov .check {
+  margin: 0;
+}
+.lz-hovh {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.lz-hovh[hidden] {
+  display: none;
+}
+.lz-grid .lz-hovft {
+  width: 74px;
+  padding: 6px 8px;
+}
 .lz-sum {
   font: 500 11.5px/1.55 "JetBrains Mono", monospace;
   color: var(--muted);
@@ -1707,7 +1732,7 @@ dialog.cl-dlg[open] {
   .lz-grid .w2 {
     grid-column: span 3;
   }
-  .lz-grid .w2:last-child {
+  .lz-grid .lz-depf {
     grid-column: span 6;
   }
 }

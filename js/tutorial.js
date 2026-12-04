@@ -32,7 +32,7 @@ const STEPS = [
       jeder landet in seiner eigenen LZ.</p>
       <ul>
         <li><b>IP-Zeit</b> (+m:ss): wann das Luftfahrzeug den IP passiert, relativ zum ersten (neue LZ: +3 s).</li>
-        <li><b>Ground time</b> (Sekunden): wie lange es in der LZ steht (bzw. im Hover bleibt); danach hebt es ab und fliegt auf dem <b>Overshoot heading</b> weg. Der Anflug endet immer in 10 ft; mit <i>Im Hover bleiben</i> (Einstellungen) landet es nicht, sondern hält die eingestellte Hover-Höhe.</li>
+        <li><b>Ground time</b> (Sekunden): wie lange es in der LZ steht (bzw. im Hover bleibt); danach hebt es ab und fliegt auf dem <b>Overshoot heading</b> weg. Zur Landung endet der Anflug in 10 ft; mit <i>Im Hover bleiben</i> (je LZ) endet er direkt in der eingestellten Hover-Höhe (ft) und das Luftfahrzeug landet nicht.</li>
         <li><b>★ Eigene</b>: das Luftfahrzeug, in dessen Cockpit du sitzt (HUD, Telemetrie).</li>
       </ul>
       <p>Im 3D-Anflug fliegen alle gleichzeitig, mit Callsign über dem Luftfahrzeug. Die Box <b>Verkehr</b> zeigt Abstand,
@@ -65,7 +65,7 @@ const STEPS = [
     html: `<ul>
         <li><b>Geländefolgend:</b> hält die eingestellte Radarhöhe über Gelände und Hindernissen.</li>
         <li><b>Konstant über LZ:</b> fliegt gerade in LZ-Elevation + Anflughöhe bis zur Verzögerung.</li>
-        <li>Anflughöhe (Standard 100 ft AGL) und Ground Speed (Standard 80 kt) per Regler oder Zahl; unter <i>Erweitert</i> Verzögerungspunkt, Vorlauf, Hover-Höhe und Sinkrate.</li>
+        <li>Anflughöhe (Standard 100 ft AGL) und Ground Speed (Standard 80 kt) per Regler oder Zahl; unter <i>Erweitert</i> Verzögerungspunkt, Vorlauf und Sinkrate.</li>
         <li>Muster je LZ: <b>CH-53</b>, <b>CH-47F</b> oder <b>H145M LUH SOF</b>.</li>
       </ul>`,
   },

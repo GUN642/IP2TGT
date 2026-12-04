@@ -1,23 +1,23 @@
 // IP2TGT – Hauptanwendung: UI, Szenen-Setup, Kameras, Simulationsschleife.
 
-import * as geo from "./geo.js?v=30";
-import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=30";
-import { getHelicopterDef } from "./models.js?v=30";
-import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=30";
-import { VisualMode } from "./nvg.js?v=30";
-import { Hud } from "./hud.js?v=30";
-import { mountCockpit, moveCockpit } from "./cockpit.js?v=30";
-import { createCapture } from "./capture.js?v=30";
-import { initTutorial } from "./tutorial.js?v=30";
-import { initChangelog, APP_VERSION } from "./changelog.js?v=30";
-import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=30";
-import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=30";
-import { loadObstacles, obstacleQuery } from "./obstacles.js?v=30";
-import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=30";
-import { renderPlate } from "./plate.js?v=30";
-import { googleTile, googleImageryProvider, setImageryKeys } from "./imagery.js?v=30";
-import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=30";
-import { SkyFx } from "./skyfx.js?v=30";
+import * as geo from "./geo.js?v=31";
+import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=31";
+import { getHelicopterDef } from "./models.js?v=31";
+import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=31";
+import { VisualMode } from "./nvg.js?v=31";
+import { Hud } from "./hud.js?v=31";
+import { mountCockpit, moveCockpit } from "./cockpit.js?v=31";
+import { createCapture } from "./capture.js?v=31";
+import { initTutorial } from "./tutorial.js?v=31";
+import { initChangelog, APP_VERSION } from "./changelog.js?v=31";
+import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=31";
+import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=31";
+import { loadObstacles, obstacleQuery } from "./obstacles.js?v=31";
+import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=31";
+import { renderPlate } from "./plate.js?v=31";
+import { googleTile, googleImageryProvider, setImageryKeys } from "./imagery.js?v=31";
+import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=31";
+import { SkyFx } from "./skyfx.js?v=31";
 
 const Cesium = window.Cesium;
 const { NM, FT, KT } = geo;
@@ -99,12 +99,17 @@ const DEFAULTS = {
 };
 const cfg = Object.assign({}, DEFAULTS, store.get("cfg", {}));
 // Landezonen: jede mit Muster, Callsign, Zeit am IP, Ground time (s) und Overshoot heading (früher: eine LZ)
-const newLz = (o = {}) => ({ name: "", pos: "", heli: "CH53", cs: "", ipT: 0, ground: 60, dep: "", ...o });
+const newLz = (o = {}) => ({ name: "", pos: "", heli: "CH53", cs: "", ipT: 0, ground: 60, dep: "", hover: false, hoverFt: 10, ...o });
 if (!Array.isArray(cfg.lzs) || !cfg.lzs.length)
   cfg.lzs = [
     newLz({ name: cfg.plLz || "LZ", pos: cfg.tgt, heli: cfg.heli, cs: cfg.plCallsign || "", dep: cfg.plDep ?? "" }),
   ];
 cfg.lzs = cfg.lzs.map((l) => newLz(l));
+// v30 hatte eine gemeinsame Hover-Option für alle LZs -> auf jede LZ übertragen
+if (cfg.hoverOnly) {
+  for (const l of cfg.lzs) Object.assign(l, { hover: true, hoverFt: +cfg.hoverH || 10 });
+  cfg.hoverOnly = false;
+}
 cfg.own = clampIdx(cfg.own);
 function clampIdx(i) {
   return Math.min(Math.max(0, Math.round(+i || 0)), cfg.lzs.length - 1);
@@ -159,7 +164,7 @@ setImageryKeys(keys);
       const list = JSON.parse(h.get("lzs"));
       if (Array.isArray(list) && list.length)
         cfg.lzs = list.map((l) =>
-          newLz({ name: l.n, pos: l.p, heli: l.h, cs: l.c, ipT: +l.t || 0, ground: +l.g || 0, dep: l.d ?? "" }),
+          newLz({ name: l.n, pos: l.p, heli: l.h, cs: l.c, ipT: +l.t || 0, ground: +l.g || 0, dep: l.d ?? "", hover: +l.v > 0, hoverFt: +l.v || 10 }),
         );
       cfg.own = h.has("own") ? +h.get("own") : 0;
     } catch (e) {
@@ -457,9 +462,6 @@ function computeMission() {
   const gs = readNumber("gsNum", 80) * KT;
   const decelIn = readNumber("decel", 0.5) * UNIT().f;
   const agl = readNumber("aglNum", 100) * FT;
-  // Anflug endet immer in 10 ft, dann senkrecht landen – oder im Hover in der eingestellten Höhe bleiben
-  const hoverH = 10 * FT;
-  const hoverStay = $("hoverOnly").checked ? Math.max(1, readNumber("hoverH", 10)) * FT : 0;
   const descRate = readNumber("descRate", 2) * FT;
   // Einflug zum IP: alle auf dem Kurs der ersten LZ (gemeinsamer Anflugweg bis zum IP)
   const ingress = geo.inverse(ip.lat, ip.lon, lead.lat, lead.lon).course1;
@@ -501,6 +503,10 @@ function computeMission() {
     const depMag = isFinite(depIn) ? geo.norm360(depIn) : courseMag;
     const depTrue = geo.norm360(depMag + variation);
     const ground = Math.max(0, +lz.ground || 0);
+    // Landung: Anflug endet in 10 ft, dann senkrecht aufsetzen. Hover (je LZ): Anflug endet in der
+    // eingestellten Hover-Höhe, dort bleibt das Luftfahrzeug für die Ground time.
+    const hoverStay = lz.hover ? clamp(+lz.hoverFt || 10, 1, 300) * FT : 0;
+    const hoverH = lz.hover ? hoverStay : 10 * FT;
     const tLz = ipT - t0 + ete + 3 + Math.max(3, (Math.abs(hoverH - hoverStay) / descRate) * 1.4);
     const depEnd = geo.direct(tgt.lat, tgt.lon, depTrue, DEP_LEN);
     const leg = {
@@ -541,7 +547,7 @@ function computeMission() {
     if (sum)
       sum.innerHTML =
         `<b>${geo.fmtCourse(courseMag)}°M</b> · ${(dist / UNIT().f).toFixed(2)} ${UNIT().lbl} · ETE ${geo.fmtTime(ete)}` +
-        `<br>IP +${fmtMinSec(ipT - t0)} → LZ +${fmtMinSec(tLz)} → DEP +${fmtMinSec(tLz + ground)} · Ground ${Math.round(ground)} s · OS HDG ${geo.fmtCourse(depMag)}°M`;
+        `<br>IP +${fmtMinSec(ipT - t0)} → LZ +${fmtMinSec(tLz)} → DEP +${fmtMinSec(tLz + ground)} · ${hoverStay ? `Hover ${Math.round(hoverStay / FT)} ft` : "Landung"} ${Math.round(ground)} s · OS HDG ${geo.fmtCourse(depMag)}°M`;
   }
   const own = res.legs.find((l) => l.i === cfg.own);
   Object.assign(res, own, { ok: true, legs: res.legs, ownIdx: cfg.own });
@@ -807,7 +813,11 @@ function renderLzCards() {
         <label class="field w3"><span>Callsign</span><input class="lz-cs" type="text" spellcheck="false" placeholder="z. B. HAWK 1${i + 1}" value="${escapeHtml(lz.cs)}" /></label>
         <label class="field w2"><span title="Zeit am IP relativ zum ersten Luftfahrzeug">IP-Zeit +m:ss</span><input class="lz-ipt" type="text" inputmode="decimal" placeholder="0:00" value="${lz.ipT ? fmtMinSec(lz.ipT) : ""}" /></label>
         <label class="field w2"><span title="Zeit in der LZ (am Boden bzw. im Hover) in Sekunden">Ground time (s)</span><input class="lz-gnd" type="number" min="0" max="3600" step="1" inputmode="numeric" placeholder="0" value="${Math.round(+lz.ground || 0)}" /></label>
-        <label class="field w2"><span title="Abflugkurs nach der Ground time (leer = wie Anflug)">Overshoot heading °M</span><input class="lz-dep" type="number" min="0" max="360" step="1" placeholder="= Anflug" value="${escapeHtml(lz.dep)}" /></label>
+        <label class="field w2 lz-depf"><span title="Abflugkurs nach der Ground time (leer = wie Anflug)">Overshoot heading °M</span><input class="lz-dep" type="number" min="0" max="360" step="1" placeholder="= Anflug" value="${escapeHtml(lz.dep)}" /></label>
+        <div class="lz-hov">
+          <label class="check"><input class="lz-hovon" type="checkbox"${lz.hover ? " checked" : ""} /> Im Hover bleiben (nicht landen)</label>
+          <label class="lz-hovh" title="Anflug endet in dieser Höhe; dort Hover für die Ground time"${lz.hover ? "" : " hidden"}><input class="lz-hovft" type="number" min="1" max="300" step="1" inputmode="numeric" value="${Math.round(+lz.hoverFt || 10)}" /> ft</label>
+        </div>
       </div>
       <div class="lz-sum"></div>
     </div>`,
@@ -831,6 +841,10 @@ function bindLzCards() {
     else if (t.classList.contains("lz-ipt")) lz.ipT = parseMinSec(t.value, 0);
     else if (t.classList.contains("lz-gnd")) lz.ground = Math.max(0, Math.round(parseFloat(t.value) || 0));
     else if (t.classList.contains("lz-dep")) lz.dep = t.value;
+    else if (t.classList.contains("lz-hovon")) {
+      lz.hover = t.checked;
+      card.querySelector(".lz-hovh").hidden = !t.checked;
+    } else if (t.classList.contains("lz-hovft")) lz.hoverFt = Math.max(1, Math.round(parseFloat(t.value) || 10));
     if (t.classList.contains("lz-heli") && idxOf(t) === cfg.own) cfg.heli = t.value;
     onMissionInput();
   });
@@ -1016,8 +1030,6 @@ function saveInputs() {
   cfg.gs = readNumber("gsNum", cfg.gs);
   cfg.decel = readNumber("decel", cfg.decel);
   cfg.leadIn = readNumber("leadIn", cfg.leadIn);
-  cfg.hoverH = readNumber("hoverH", cfg.hoverH);
-  cfg.hoverOnly = $("hoverOnly").checked;
   cfg.descRate = readNumber("descRate", cfg.descRate);
   cfg.obstacles = $("obstacles").checked;
   cfg.forestHeight = readNumber("forestHeight", cfg.forestHeight);
@@ -2811,8 +2823,6 @@ $("courseInput").value = cfg.course;
 $("distInput").value = cfg.dist;
 $("decel").value = cfg.decel;
 $("leadIn").value = cfg.leadIn;
-$("hoverH").value = cfg.hoverH;
-$("hoverOnly").checked = !!cfg.hoverOnly;
 $("descRate").value = cfg.descRate;
 $("obstacles").checked = cfg.obstacles;
 $("source").value = cfg.source;
@@ -2936,8 +2946,6 @@ setModeSeg("day");
   "distInput",
   "decel",
   "leadIn",
-  "hoverH",
-  "hoverOnly",
   "descRate",
   "obstacles",
   "forestHeight",
@@ -3182,7 +3190,7 @@ $("platePptx").addEventListener("click", async () => {
   const b = $("platePptx");
   b.disabled = true;
   try {
-    const { exportPlatePptx } = await import("./pptx.js?v=30");
+    const { exportPlatePptx } = await import("./pptx.js?v=31");
     await exportPlatePptx(lastVector, plateName);
   } catch (e) {
     console.error(e);
@@ -3226,7 +3234,7 @@ $("shareBtn").addEventListener("click", async () => {
     p.set(
       "lzs",
       JSON.stringify(
-        cfg.lzs.map((l) => ({ n: l.name, p: l.pos, h: l.heli, c: l.cs, t: l.ipT, g: l.ground, d: l.dep })),
+        cfg.lzs.map((l) => ({ n: l.name, p: l.pos, h: l.heli, c: l.cs, t: l.ipT, g: l.ground, d: l.dep, v: l.hover ? +l.hoverFt || 10 : 0 })),
       ),
     );
     p.set("own", cfg.own);

@@ -2,6 +2,11 @@
 
 Alle Änderungen an IP2TGT. Die App zeigt nach einem Update einmalig die Neuerungen an; der vollständige Changelog ist in der App über die Versionsnummer oben im Planungspanel oder „📋 Changelog“ erreichbar.
 
+## v31 – Hover pro LZ (2026-12-04)
+
+- Im Hover bleiben ist jetzt pro LZ einstellbar (Häkchen und Hover-Höhe in ft direkt in der LZ-Karte).
+- Mit Hover endet der Anflug direkt in der eingestellten Hover-Höhe (statt in 10 ft und anschließendem Steigen); zur Landung weiterhin 10 ft, dann senkrecht aufsetzen.
+
 ## v30 – Ground time · Overshoot heading · Hover-Option · Go around auf der TAP (2026-12-04)
 
 - Approach Plate: Datum/Uhrzeit-Feld oben links ist jetzt breit genug (Text lief rechts über den Rand).
