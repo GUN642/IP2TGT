@@ -608,12 +608,16 @@ function buildCH47() {
     18,
   );
   cylinder(body, [-5.9, 0, 5.6], "z", 0.25, 0.4, C.greyDark, 12);
-  // Luftbetankungssonde (wie MH-47G): rechts außen, über die Nase hinaus bis vor die Rotorkreisebene
-  const PY = -1.42;
-  tube(body, [4.6, PY, 2.55], [8.1, PY, 2.62], 0.11, C.luhDark, 10);
-  tube(body, [8.1, PY, 2.62], [15.4, PY + 0.05, 2.95], 0.085, C.luhDark, 10);
-  cylinder(body, [15.55, PY + 0.05, 2.96], "x", 0.12, 0.35, C.metal, 10);
-  for (const x of [5.0, 6.4, 7.7]) box(body, x, PY + 0.12, 2.5, 0.18, 0.28, 0.16, C.luhDark);
+  // Luftbetankungssonde (wie MH-47G): rechts auf Höhe des Seitentanks, an dessen Oberseite entlang
+  // und weit über die Nase hinaus bis vor die Rotorkreisebene
+  const PY = -2.0,
+    PZ = 1.78;
+  tube(body, [2.2, PY, PZ], [8.2, PY, PZ + 0.04], 0.11, C.luhDark, 10);
+  tube(body, [8.2, PY, PZ + 0.04], [15.4, PY + 0.06, PZ + 0.3], 0.085, C.luhDark, 10);
+  cylinder(body, [15.55, PY + 0.06, PZ + 0.31], "x", 0.12, 0.35, C.metal, 10);
+  // Halterungen auf dem Tank und Streben zum Rumpf vor dem Tank
+  for (const x of [2.8, 3.9]) box(body, x, PY + 0.1, PZ - 0.12, 0.2, 0.3, 0.2, C.luhDark);
+  for (const x of [5.4, 6.8]) box(body, x, -1.72, PZ, 0.16, 0.6, 0.14, C.luhDark);
 
   const mkRotor = () => {
     const m = new Mesh();

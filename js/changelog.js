@@ -3,6 +3,14 @@
 
 export const CHANGELOG = [
   {
+    version: 34,
+    date: "2026-12-04",
+    title: "Betankungssonde der CH-47 auf Tankhöhe",
+    items: [
+      "CH-47F: Luftbetankungssonde sitzt jetzt wie bei der MH-47G auf Höhe des rechten Seitentanks (nicht mehr auf Cockpithöhe) und ragt von dort weit über die Nase hinaus.",
+    ],
+  },
+  {
     version: 33,
     date: "2026-12-04",
     title: "SEQUENCE als Callsigns · Symbole CH-47 und H145M",

@@ -2,6 +2,10 @@
 
 Alle Änderungen an IP2TGT. Die App zeigt nach einem Update einmalig die Neuerungen an; der vollständige Changelog ist in der App über die Versionsnummer oben im Planungspanel oder „📋 Changelog“ erreichbar.
 
+## v34 – Betankungssonde der CH-47 auf Tankhöhe (2026-12-04)
+
+- CH-47F: Luftbetankungssonde sitzt jetzt wie bei der MH-47G auf Höhe des rechten Seitentanks (nicht mehr auf Cockpithöhe) und ragt von dort weit über die Nase hinaus.
+
 ## v33 – SEQUENCE als Callsigns · Symbole CH-47 und H145M (2026-12-04)
 
 - Approach Plate: SEQUENCE zeigt die Anflugreihenfolge als Callsigns (z. B. „HAWK 11 › HAWK 12 › HAWK 13“) statt nur einer Zahl.

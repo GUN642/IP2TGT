@@ -1,23 +1,23 @@
 // IP2TGT – Hauptanwendung: UI, Szenen-Setup, Kameras, Simulationsschleife.
 
-import * as geo from "./geo.js?v=33";
-import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=33";
-import { getHelicopterDef } from "./models.js?v=33";
-import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=33";
-import { VisualMode } from "./nvg.js?v=33";
-import { Hud } from "./hud.js?v=33";
-import { mountCockpit, moveCockpit } from "./cockpit.js?v=33";
-import { createCapture } from "./capture.js?v=33";
-import { initTutorial } from "./tutorial.js?v=33";
-import { initChangelog, APP_VERSION } from "./changelog.js?v=33";
-import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=33";
-import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=33";
-import { loadObstacles, obstacleQuery } from "./obstacles.js?v=33";
-import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=33";
-import { renderPlate } from "./plate.js?v=33";
-import { googleTile, googleImageryProvider, setImageryKeys } from "./imagery.js?v=33";
-import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=33";
-import { SkyFx } from "./skyfx.js?v=33";
+import * as geo from "./geo.js?v=34";
+import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=34";
+import { getHelicopterDef } from "./models.js?v=34";
+import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=34";
+import { VisualMode } from "./nvg.js?v=34";
+import { Hud } from "./hud.js?v=34";
+import { mountCockpit, moveCockpit } from "./cockpit.js?v=34";
+import { createCapture } from "./capture.js?v=34";
+import { initTutorial } from "./tutorial.js?v=34";
+import { initChangelog, APP_VERSION } from "./changelog.js?v=34";
+import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=34";
+import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=34";
+import { loadObstacles, obstacleQuery } from "./obstacles.js?v=34";
+import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=34";
+import { renderPlate } from "./plate.js?v=34";
+import { googleTile, googleImageryProvider, setImageryKeys } from "./imagery.js?v=34";
+import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=34";
+import { SkyFx } from "./skyfx.js?v=34";
 
 const Cesium = window.Cesium;
 const { NM, FT, KT } = geo;
@@ -3253,7 +3253,7 @@ $("platePptx").addEventListener("click", async () => {
   const b = $("platePptx");
   b.disabled = true;
   try {
-    const { exportPlatePptx } = await import("./pptx.js?v=33");
+    const { exportPlatePptx } = await import("./pptx.js?v=34");
     await exportPlatePptx(lastVector, plateName);
   } catch (e) {
     console.error(e);
