@@ -4,7 +4,7 @@
 // - Luftbild-, Gelände- und 3D-Kacheln: "cache first" – einmal geladen, kommen sie aus dem Speicher
 //   (laufender Zwischenspeicher, begrenzt) bzw. aus einem gespeicherten Planungsgebiet (dauerhaft).
 // - Bibliotheken (Cesium, Leaflet, Schriften): versionierte URLs, "cache first".
-const CACHE = "ip2tgt-v35";
+const CACHE = "ip2tgt-v36";
 const TILE_CACHE = "ip2tgt-tiles-v1";
 const LIB_CACHE = "ip2tgt-lib-v1";
 const TILE_MAX = 25000; // Einträge im laufenden Kachelspeicher (älteste fliegen raus)

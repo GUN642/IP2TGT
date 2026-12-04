@@ -3,6 +3,14 @@
 
 export const CHANGELOG = [
   {
+    version: 36,
+    date: "2026-12-04",
+    title: "Overpass nur noch über Server in Deutschland/EU",
+    items: [
+      "Datenschutz/OPSEC: OSM-Abfragen (Hindernisse, Gebäude) gehen nur noch an Overpass-Server in Deutschland/EU; der russische Ausweichserver (maps.mail.ru) ist entfernt.",
+    ],
+  },
+  {
     version: 35,
     date: "2026-12-04",
     title: "Hinweis auf Hot LZ",
