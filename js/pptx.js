@@ -2,7 +2,7 @@
 // Kopfzeile als Tabelle, Kartenausschnitte als Bilder, alle Linien, Kreise, Beschriftungen und
 // Hubschraubersymbole als einzelne, verschieb- und änderbare Objekte.
 
-import { PLATE_W, PLATE_H } from "./plate.js?v=29";
+import { PLATE_W, PLATE_H } from "./plate.js?v=30";
 
 const LIB = "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js";
 let libP = null;
@@ -101,6 +101,24 @@ export async function exportPlatePptx(items, name = "TAP") {
         flipH: it.b.x < it.a.x || undefined,
         flipV: it.b.y < it.a.y || undefined,
         line: lo,
+      });
+    } else if (it.t === "path") {
+      // gebogene Linie (z. B. Go-around-Pfeil) als Freihandform mit Pfeilspitze
+      const xs = it.pts.map((p) => p.x),
+        ys = it.pts.map((p) => p.y);
+      const x0 = Math.min(...xs),
+        y0 = Math.min(...ys);
+      const lo = lineOpt(it.color, it.width, false);
+      if (it.head) lo.endArrowType = "triangle";
+      slide.addShape(S.custGeom, {
+        x: inch(x0),
+        y: inch(y0),
+        w: Math.max(0.01, inch(Math.max(...xs) - x0)),
+        h: Math.max(0.01, inch(Math.max(...ys) - y0)),
+        points: it.pts.map((p) => ({ x: inch(p.x - x0), y: inch(p.y - y0) })),
+        fill: { type: "none" },
+        line: lo,
+        altText: it.name || "",
       });
     } else if (it.t === "ellipse" || it.t === "rect") {
       slide.addShape(it.t === "ellipse" ? S.ellipse : S.rect, {

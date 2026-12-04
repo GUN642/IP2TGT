@@ -2,7 +2,7 @@
 // Erzeugt eine vorab berechnete Trajektorie (zeitlich abgetastet), damit
 // Pause/Spulen jederzeit deterministisch funktioniert.
 
-import { direct } from "./geo.js?v=29";
+import { direct } from "./geo.js?v=30";
 
 export const PHASES = {
   LEADIN: "ANFLUG IP",
@@ -241,7 +241,9 @@ export function buildTrajectory(p) {
   // Schwebehöhe ggf. über umliegende Hindernisse anheben (dann senkrechter Abstieg)
   const hExtra = envA ? Math.min(40, Math.max(0, envA.at(D) - (gT + p.hoverH))) : 0;
   const hHov = p.hoverH + hExtra;
-  const T4 = Math.max(3, (hHov / p.descentRate) * 1.4);
+  // nach dem Anflug: senkrecht landen (0) oder im Hover bleiben (p.hoverStay)
+  const hStay = Math.max(0, p.hoverStay || 0);
+  const T4 = Math.max(3, (Math.abs(hHov - hStay) / p.descentRate) * 1.4);
   const T5 = dep ? Math.max(3, p.groundTime || 0) : 8;
   // Abflug: senkrecht abheben, auf Abflugkurs drehen, beschleunigen und steigen, dann auf Kurs
   const hdgIn = path.at(D - 1).crs;
@@ -249,7 +251,7 @@ export function buildTrajectory(p) {
   const dYaw = angDiff(hdgIn, hdgOut);
   // zügig: kurzes Abheben, Drehen auf Abflugkurs bereits im Steigen, Rest der Drehung beim Anfahren
   // Steighöhe über der LZ vor dem Anfahren (über Hindernisse am Abflugweg hinweg)
-  const hLift = Math.max(p.hoverH + 4, envD ? Math.min(60, envD.at(0) - gT) : 0);
+  const hLift = Math.max(p.hoverH + 4, hStay + 3, envD ? Math.min(60, envD.at(0) - gT) : 0);
   const Tlift = Math.max(2.5, hLift / 2.5); // ca. 500 ft/min senkrecht
   const Tturn = dep ? Math.abs(dYaw) / 30 : 0;
   const tTurn0 = 0.3 * Tlift; // Drehbeginn kurz nach dem Abheben
@@ -300,17 +302,18 @@ export function buildTrajectory(p) {
     } else if (ti < tL) {
       const x = (ti - T1 - T2 - T3) / T4;
       s[i] = D;
-      agl[i] = hHov * (0.5 + 0.5 * Math.cos(Math.PI * x));
+      agl[i] = hStay + (hHov - hStay) * (0.5 + 0.5 * Math.cos(Math.PI * x));
       w[i] = 1;
       phase[i] = 4;
     } else if (ti < tUp || !dep) {
       s[i] = D;
+      agl[i] = hStay;
       w[i] = 1;
       phase[i] = 5;
     } else if (ti < tDep) {
       const tau = ti - tUp;
       s[i] = D;
-      agl[i] = hLift * smoothstep(tau / Tlift);
+      agl[i] = hStay + (hLift - hStay) * smoothstep(tau / Tlift);
       yaw[i] = Tturn > 0 ? smoothstep((tau - tTurn0) / Tturn) : 1;
       w[i] = 1;
       phase[i] = 6;
@@ -340,7 +343,7 @@ export function buildTrajectory(p) {
   for (let i = 0; i < n; i++) {
     const trim = 2 - 6 * Math.pow(v[i] / 41.2, 1.5);
     const flare = (-Math.atan(acc[i] / G0) * (acc[i] > 0 ? 0.9 : 1.6)) / DEG;
-    pitchRaw[i] = phase[i] === 5 ? 0.5 : phase[i] === 4 || phase[i] === 6 ? 1.5 : trim + flare;
+    pitchRaw[i] = phase[i] === 5 ? (hStay > 0 ? 1.5 : 0.5) : phase[i] === 4 || phase[i] === 6 ? 1.5 : trim + flare;
   }
   const pitch = filtfilt(pitchRaw, 1.0, DT);
   // Querlage in Kurven (koordiniert): tan(phi) = v^2 * Kruemmung / g
@@ -378,8 +381,8 @@ export function buildTrajectory(p) {
     PHASES.INBOUND,
     PHASES.DECEL,
     PHASES.HOVER,
-    PHASES.DESCENT,
-    PHASES.LANDED,
+    hStay > 0 ? PHASES.HOVER : PHASES.DESCENT,
+    hStay > 0 ? PHASES.HOVER : PHASES.LANDED,
     PHASES.LIFTOFF,
     PHASES.DEPART,
     PHASES.OUTBOUND,

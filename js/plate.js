@@ -1,9 +1,9 @@
 // Target Approach Plate: Kopfzeile, links Strecke IP -> TGT (Kurs oben), rechts LZ-Detail
 // mit LZ-Kreis, An-/Abflug und Abstandsmaßen zu Hindernissen. Zeichnung auf Canvas.
 
-import * as geo from "./geo.js?v=29";
-import { isBlankImage } from "./imagery.js?v=29";
-import { SYMBOLS } from "./symbols.js?v=29";
+import * as geo from "./geo.js?v=30";
+import { isBlankImage } from "./imagery.js?v=30";
+import { SYMBOLS } from "./symbols.js?v=30";
 
 const DEG = Math.PI / 180;
 const R_EARTH = 6371008.8;
@@ -392,7 +392,17 @@ function labelBox(ctx, text, x, y, opt = {}) {
   const padX = 7,
     padY = 4,
     lh = fs * 1.15;
-  const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + padX * 2;
+  const wt = (i) => (i === 0 && lines.length > 1 ? 800 : 700);
+  const w =
+    Math.max(
+      ...lines.map((l, i) => {
+        ctx.font = FONT(fs, wt(i));
+        return ctx.measureText(l).width;
+      }),
+    ) +
+    padX * 2 +
+    4;
+  ctx.font = FONT(fs);
   const h = lines.length * lh + padY * 2;
   let bx = x,
     by = y;
@@ -421,7 +431,7 @@ function labelBox(ctx, text, x, y, opt = {}) {
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   lines.forEach((l, i) => {
-    ctx.font = FONT(fs, i === 0 && lines.length > 1 ? 800 : 700);
+    ctx.font = FONT(fs, wt(i));
     ctx.fillText(l, bx + padX, by + padY + lh * (i + 0.5));
   });
   return { x: bx, y: by, w, h };
@@ -452,6 +462,80 @@ function line(ctx, a, b, color, width, head = false, tail = false) {
   if (head) arrowHead(ctx, b.x, b.y, ang, width * 5, color);
   if (tail) arrowHead(ctx, a.x, a.y, ang + Math.PI, width * 5, color);
   recLine(a, b, color, width, { head, tail });
+}
+
+/** Overshoot heading eines anderen Luftfahrzeugs: dezent (weiß, gestrichelt, schmal) */
+function otherDeparture(ctx, proj, rect, o, lenM, r0) {
+  if (!isFinite(o.depTrue)) return;
+  const q = proj(o.lat, o.lon);
+  const e = geo.direct(o.lat, o.lon, o.depTrue, lenM);
+  const p = proj(e.lat, e.lon);
+  const ang = Math.atan2(p.y - q.y, p.x - q.x);
+  const a = { x: q.x + Math.cos(ang) * r0, y: q.y + Math.sin(ang) * r0 };
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(rect.x, rect.y, rect.w, rect.h);
+  ctx.clip();
+  ctx.strokeStyle = "rgba(255,255,255,0.85)";
+  ctx.lineWidth = 2;
+  ctx.setLineDash([10, 7]);
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(p.x, p.y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  arrowHead(ctx, p.x, p.y, ang, 11, "rgba(255,255,255,0.9)");
+  ctx.restore();
+  recLine(a, p, "#ffffff", 2, { dash: [10, 7], head: true });
+  const inside = p.x > rect.x + 30 && p.x < rect.x + rect.w - 30 && p.y > rect.y + 20 && p.y < rect.y + rect.h - 20;
+  if (inside && isFinite(o.depMag))
+    labelBox(ctx, `${geo.fmtCourse(o.depMag)}°`, p.x + Math.cos(ang) * 22, p.y + Math.sin(ang) * 16, {
+      anchor: "center",
+      size: 15,
+      bg: "rgba(0,0,0,0.7)",
+      fg: "#fff",
+    });
+}
+
+/** Großer roter, gebogener Go-around-Pfeil (Formation dreht links bzw. rechts herum) am Rand von rect */
+function goAroundArrow(ctx, rect, dir) {
+  const right = dir === "right";
+  const r = Math.min(110, rect.w * 0.12);
+  const cy = rect.y + rect.h * 0.34;
+  const cx = right ? rect.x + rect.w - 70 - r : rect.x + 70 + r;
+  // Start unten (geradeaus Steigflug), dann 200° Kurve in Drehrichtung
+  const a0 = right ? Math.PI : 0;
+  const sweep = (200 * Math.PI) / 180;
+  const pts = [{ x: cx + Math.cos(a0) * r, y: cy + r * 1.1 }];
+  const N = 36;
+  for (let i = 0; i <= N; i++) {
+    const a = right ? a0 + (sweep * i) / N : a0 - (sweep * i) / N;
+    pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+  }
+  const wdt = 11;
+  const draw = (color, width) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.stroke();
+  };
+  const n = pts.length;
+  // Linie etwas vor der Spitze enden lassen, damit die Pfeilspitze sauber sitzt
+  const tip = pts[n - 1],
+    prev = pts[n - 3];
+  const ang = Math.atan2(tip.y - prev.y, tip.x - prev.x);
+  const tipOut = { x: tip.x + Math.cos(ang) * wdt * 2.2, y: tip.y + Math.sin(ang) * wdt * 2.2 };
+  ctx.save();
+  draw("#ffffff", wdt + 5);
+  arrowHead(ctx, tipOut.x + Math.cos(ang) * 3, tipOut.y + Math.sin(ang) * 3, ang, wdt * 4.6, "#ffffff");
+  draw(RED, wdt);
+  arrowHead(ctx, tipOut.x, tipOut.y, ang, wdt * 4, RED);
+  ctx.restore();
+  rec({ t: "path", pts: [...pts, tipOut], color: RED, width: wdt, head: true, name: "Go around" });
+  labelBox(ctx, `GO AROUND\n${right ? "RIGHT" : "LEFT"}`, cx, cy + r * 1.1 + 34, { anchor: "center", size: 18, bg: RED, fg: "#fff" });
 }
 
 function northIndicator(ctx, x, y, r, courseDeg) {
@@ -712,6 +796,7 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
     ctx.restore();
     recLine(ipP, q, "#ffffff", 2, { dash: [12, 9] });
     circle(ctx, q, 11, { stroke: "#ffffff", width: 3 });
+    otherDeparture(ctx, projL, left, o, L * 0.06, 13);
     labelBox(ctx, `${o.name}${o.cs ? " · " + o.cs : ""}`, q.x + 18, q.y, { size: 16, bg: "rgba(0,0,0,0.75)", fg: "#fff" });
   }
   // TGT-Kreis + IP-Quadrat
@@ -797,6 +882,7 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
     const q = projR(o.lat, o.lon);
     if (!inRect(q, right)) return;
     circle(ctx, q, Math.max(12, rPx * 0.6), { stroke: "#ffffff", width: 3, dash: [8, 6] });
+    otherDeparture(ctx, projR, right, o, R * 0.6 + viewM * 0.16, Math.max(12, rPx * 0.6));
     if (syms[i + 1] && isFinite(o.courseTrue)) drawSymbol(ctx, syms[i + 1], q, o.courseTrue - P.courseTrue, mppR);
     labelBox(ctx, `${o.name}${o.cs ? " · " + o.cs : ""}`, q.x + Math.max(12, rPx * 0.6) + 10, q.y, {
       size: 16,
@@ -820,6 +906,8 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
       size: 20,
     });
   }
+  // Go around der Formation (links/rechts herum)
+  if (P.goAround === "left" || P.goAround === "right") goAroundArrow(ctx, right, P.goAround);
   // Maßstab
   const sb = viewM > 400 ? 100 : 50;
   const sbx = right.x + right.w - 40 - sb / mppR,

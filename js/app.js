@@ -1,23 +1,23 @@
 // IP2TGT – Hauptanwendung: UI, Szenen-Setup, Kameras, Simulationsschleife.
 
-import * as geo from "./geo.js?v=29";
-import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=29";
-import { getHelicopterDef } from "./models.js?v=29";
-import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=29";
-import { VisualMode } from "./nvg.js?v=29";
-import { Hud } from "./hud.js?v=29";
-import { mountCockpit, moveCockpit } from "./cockpit.js?v=29";
-import { createCapture } from "./capture.js?v=29";
-import { initTutorial } from "./tutorial.js?v=29";
-import { initChangelog, APP_VERSION } from "./changelog.js?v=29";
-import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=29";
-import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=29";
-import { loadObstacles, obstacleQuery } from "./obstacles.js?v=29";
-import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=29";
-import { renderPlate } from "./plate.js?v=29";
-import { googleTile, googleImageryProvider, setImageryKeys } from "./imagery.js?v=29";
-import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=29";
-import { SkyFx } from "./skyfx.js?v=29";
+import * as geo from "./geo.js?v=30";
+import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=30";
+import { getHelicopterDef } from "./models.js?v=30";
+import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=30";
+import { VisualMode } from "./nvg.js?v=30";
+import { Hud } from "./hud.js?v=30";
+import { mountCockpit, moveCockpit } from "./cockpit.js?v=30";
+import { createCapture } from "./capture.js?v=30";
+import { initTutorial } from "./tutorial.js?v=30";
+import { initChangelog, APP_VERSION } from "./changelog.js?v=30";
+import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=30";
+import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=30";
+import { loadObstacles, obstacleQuery } from "./obstacles.js?v=30";
+import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=30";
+import { renderPlate } from "./plate.js?v=30";
+import { googleTile, googleImageryProvider, setImageryKeys } from "./imagery.js?v=30";
+import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=30";
+import { SkyFx } from "./skyfx.js?v=30";
 
 const Cesium = window.Cesium;
 const { NM, FT, KT } = geo;
@@ -64,6 +64,7 @@ const DEFAULTS = {
   decel: 0.5,
   leadIn: 0.5,
   hoverH: 10,
+  hoverOnly: false,
   descRate: 2,
   obstacles: true,
   heli: "CH53",
@@ -81,6 +82,7 @@ const DEFAULTS = {
   plDep: "",
   plRemarks: "",
   plMap: "aerial",
+  plGoAround: "",
   profileMode: "terrain",
   trees: true,
   obstShow: true,
@@ -96,7 +98,7 @@ const DEFAULTS = {
   apRef: "lz",
 };
 const cfg = Object.assign({}, DEFAULTS, store.get("cfg", {}));
-// Landezonen: jede mit Muster, Callsign, Zeit am IP, Bodenzeit und Abflugkurs (früher: eine LZ)
+// Landezonen: jede mit Muster, Callsign, Zeit am IP, Ground time (s) und Overshoot heading (früher: eine LZ)
 const newLz = (o = {}) => ({ name: "", pos: "", heli: "CH53", cs: "", ipT: 0, ground: 60, dep: "", ...o });
 if (!Array.isArray(cfg.lzs) || !cfg.lzs.length)
   cfg.lzs = [
@@ -455,7 +457,9 @@ function computeMission() {
   const gs = readNumber("gsNum", 80) * KT;
   const decelIn = readNumber("decel", 0.5) * UNIT().f;
   const agl = readNumber("aglNum", 100) * FT;
-  const hoverH = readNumber("hoverH", 10) * FT;
+  // Anflug endet immer in 10 ft, dann senkrecht landen – oder im Hover in der eingestellten Höhe bleiben
+  const hoverH = 10 * FT;
+  const hoverStay = $("hoverOnly").checked ? Math.max(1, readNumber("hoverH", 10)) * FT : 0;
   const descRate = readNumber("descRate", 2) * FT;
   // Einflug zum IP: alle auf dem Kurs der ersten LZ (gemeinsamer Anflugweg bis zum IP)
   const ingress = geo.inverse(ip.lat, ip.lon, lead.lat, lead.lon).course1;
@@ -497,7 +501,7 @@ function computeMission() {
     const depMag = isFinite(depIn) ? geo.norm360(depIn) : courseMag;
     const depTrue = geo.norm360(depMag + variation);
     const ground = Math.max(0, +lz.ground || 0);
-    const tLz = ipT - t0 + ete + 3 + Math.max(3, (hoverH / descRate) * 1.4);
+    const tLz = ipT - t0 + ete + 3 + Math.max(3, (Math.abs(hoverH - hoverStay) / descRate) * 1.4);
     const depEnd = geo.direct(tgt.lat, tgt.lon, depTrue, DEP_LEN);
     const leg = {
       ok: true,
@@ -518,6 +522,7 @@ function computeMission() {
       decel,
       agl,
       hoverH,
+      hoverStay,
       descRate,
       ete,
       ipT: ipT - t0,
@@ -536,7 +541,7 @@ function computeMission() {
     if (sum)
       sum.innerHTML =
         `<b>${geo.fmtCourse(courseMag)}°M</b> · ${(dist / UNIT().f).toFixed(2)} ${UNIT().lbl} · ETE ${geo.fmtTime(ete)}` +
-        `<br>IP +${fmtMinSec(ipT - t0)} → LZ +${fmtMinSec(tLz)} → DEP +${fmtMinSec(tLz + ground)} · Abflug ${geo.fmtCourse(depMag)}°M`;
+        `<br>IP +${fmtMinSec(ipT - t0)} → LZ +${fmtMinSec(tLz)} → DEP +${fmtMinSec(tLz + ground)} · Ground ${Math.round(ground)} s · OS HDG ${geo.fmtCourse(depMag)}°M`;
   }
   const own = res.legs.find((l) => l.i === cfg.own);
   Object.assign(res, own, { ok: true, legs: res.legs, ownIdx: cfg.own });
@@ -801,8 +806,8 @@ function renderLzCards() {
         </select></label>
         <label class="field w3"><span>Callsign</span><input class="lz-cs" type="text" spellcheck="false" placeholder="z. B. HAWK 1${i + 1}" value="${escapeHtml(lz.cs)}" /></label>
         <label class="field w2"><span title="Zeit am IP relativ zum ersten Luftfahrzeug">IP-Zeit +m:ss</span><input class="lz-ipt" type="text" inputmode="decimal" placeholder="0:00" value="${lz.ipT ? fmtMinSec(lz.ipT) : ""}" /></label>
-        <label class="field w2"><span title="Zeit am Boden in der LZ">Bodenzeit m:ss</span><input class="lz-gnd" type="text" inputmode="decimal" placeholder="0:00" value="${fmtMinSec(lz.ground)}" /></label>
-        <label class="field w2"><span title="Abflugkurs nach der Bodenzeit (leer = wie Anflug)">Abflug °M</span><input class="lz-dep" type="number" min="0" max="360" step="1" placeholder="= Anflug" value="${escapeHtml(lz.dep)}" /></label>
+        <label class="field w2"><span title="Zeit in der LZ (am Boden bzw. im Hover) in Sekunden">Ground time (s)</span><input class="lz-gnd" type="number" min="0" max="3600" step="1" inputmode="numeric" placeholder="0" value="${Math.round(+lz.ground || 0)}" /></label>
+        <label class="field w2"><span title="Abflugkurs nach der Ground time (leer = wie Anflug)">Overshoot heading °M</span><input class="lz-dep" type="number" min="0" max="360" step="1" placeholder="= Anflug" value="${escapeHtml(lz.dep)}" /></label>
       </div>
       <div class="lz-sum"></div>
     </div>`,
@@ -824,7 +829,7 @@ function bindLzCards() {
     else if (t.classList.contains("lz-cs")) lz.cs = t.value;
     else if (t.classList.contains("lz-heli")) lz.heli = t.value;
     else if (t.classList.contains("lz-ipt")) lz.ipT = parseMinSec(t.value, 0);
-    else if (t.classList.contains("lz-gnd")) lz.ground = Math.max(0, parseMinSec(t.value, 0));
+    else if (t.classList.contains("lz-gnd")) lz.ground = Math.max(0, Math.round(parseFloat(t.value) || 0));
     else if (t.classList.contains("lz-dep")) lz.dep = t.value;
     if (t.classList.contains("lz-heli") && idxOf(t) === cfg.own) cfg.heli = t.value;
     onMissionInput();
@@ -834,9 +839,9 @@ function bindLzCards() {
     "blur",
     (e) => {
       const t = e.target;
-      if (!t.classList?.contains("lz-ipt") && !t.classList?.contains("lz-gnd")) return;
+      if (!t.classList?.contains("lz-ipt")) return;
       const lz = cfg.lzs[idxOf(t)];
-      t.value = t.classList.contains("lz-ipt") ? (lz.ipT ? fmtMinSec(lz.ipT) : "") : fmtMinSec(lz.ground);
+      t.value = lz.ipT ? fmtMinSec(lz.ipT) : "";
     },
     true,
   );
@@ -1012,6 +1017,7 @@ function saveInputs() {
   cfg.decel = readNumber("decel", cfg.decel);
   cfg.leadIn = readNumber("leadIn", cfg.leadIn);
   cfg.hoverH = readNumber("hoverH", cfg.hoverH);
+  cfg.hoverOnly = $("hoverOnly").checked;
   cfg.descRate = readNumber("descRate", cfg.descRate);
   cfg.obstacles = $("obstacles").checked;
   cfg.forestHeight = readNumber("forestHeight", cfg.forestHeight);
@@ -1577,12 +1583,14 @@ async function makePlate() {
           name: l.name,
           cs: l.cs,
           depTrue: l.depTrue,
+          depMag: l.depMag,
           courseTrue: l.courseTrue,
           heli: l.heli,
           chalk: chalkOf(mAll, l),
         })),
       heli: m.heli,
       chalk: chalkOf(mAll, m),
+      goAround: cfg.plGoAround,
       unit: UNIT(),
       astro: plateAstro(m),
       lzDiameter: Math.max(10, cfg.plDiameter || 60),
@@ -1720,6 +1728,7 @@ async function startMission() {
         agl: leg.agl,
         decelDist: leg.decel,
         hoverH: leg.hoverH,
+        hoverStay: leg.hoverStay,
         hoverTime: 3,
         descentRate: leg.descRate,
         profile: { ds, G },
@@ -2391,9 +2400,9 @@ scene.postRender.addEventListener(() => {
   if (tr.times.ip > 0.5 && sim.t > tr.times.ip && sim.t < tr.times.ip + 4)
     message = `PASSING IP: X-${Math.max(1, Math.round((tr.times.hover - tr.times.ip) / 60))}`;
   else if (sim.t > tr.times.decel && sim.t < tr.times.decel + 3) message = "VERZÖGERN";
-  else if (sim.t > tr.times.landed && sim.t < tr.times.landed + 5) message = "SAFE DOWN";
+  else if (sim.t > tr.times.landed && sim.t < tr.times.landed + 5) message = m.hoverStay > 0 ? "HOVER" : "SAFE DOWN";
   else if (sim.t >= tr.times.landed + 5 && sim.t < tr.times.liftoff)
-    message = `BODENZEIT ${fmtMinSec(tr.times.liftoff - sim.t)}`;
+    message = `GROUND TIME ${Math.ceil(tr.times.liftoff - sim.t)} s`;
   else if (sim.t >= tr.times.liftoff && sim.t < tr.times.liftoff + 4)
     message = `LIFT OFF · ${geo.fmtCourse(m.depMag)}°M`;
   // Hindernisse voraus (Warnung + Symbole im HUD)
@@ -2803,6 +2812,7 @@ $("distInput").value = cfg.dist;
 $("decel").value = cfg.decel;
 $("leadIn").value = cfg.leadIn;
 $("hoverH").value = cfg.hoverH;
+$("hoverOnly").checked = !!cfg.hoverOnly;
 $("descRate").value = cfg.descRate;
 $("obstacles").checked = cfg.obstacles;
 $("source").value = cfg.source;
@@ -2927,6 +2937,7 @@ setModeSeg("day");
   "decel",
   "leadIn",
   "hoverH",
+  "hoverOnly",
   "descRate",
   "obstacles",
   "forestHeight",
@@ -3125,6 +3136,18 @@ $("startBtn").addEventListener("click", startMission);
 $("plateBtn").addEventListener("click", makePlate);
 if (![...$("plMap").options].some((o) => o.value === cfg.plMap)) cfg.plMap = "aerial";
 $("plMap").value = cfg.plMap;
+$("plGoAround").value = cfg.plGoAround || "";
+$("plGoAround").addEventListener("change", async (e) => {
+  cfg.plGoAround = e.target.value;
+  saveCfg();
+  // offene Plate direkt aktualisieren
+  if (!lastPlate || !$("plateDlg").open) return;
+  lastPlate.goAround = cfg.plGoAround;
+  const res = await renderPlate($("plateCanvas"), lastPlate, (t) => ($("plateStatus").textContent = t));
+  if (res.cancelled) return;
+  lastVector = res.vector;
+  $("plateStatus").textContent = plateDiag(res);
+});
 $("plMap").addEventListener("change", (e) => {
   cfg.plMap = e.target.value;
   saveCfg();
@@ -3159,7 +3182,7 @@ $("platePptx").addEventListener("click", async () => {
   const b = $("platePptx");
   b.disabled = true;
   try {
-    const { exportPlatePptx } = await import("./pptx.js?v=29");
+    const { exportPlatePptx } = await import("./pptx.js?v=30");
     await exportPlatePptx(lastVector, plateName);
   } catch (e) {
     console.error(e);

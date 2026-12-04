@@ -3,6 +3,18 @@
 
 export const CHANGELOG = [
   {
+    version: 30,
+    date: "2026-12-04",
+    title: "Ground time · Overshoot heading · Hover-Option · Go around auf der TAP",
+    items: [
+      "Approach Plate: Datum/Uhrzeit-Feld oben links ist jetzt breit genug (Text lief rechts über den Rand).",
+      "„Bodenzeit“ heißt jetzt <b>Ground time</b> und wird in Sekunden eingegeben; „Abflug °M“ heißt <b>Overshoot heading</b>.",
+      "Approach Plate: Overshoot headings aller anderen Luftfahrzeuge dezent als dünne weiße Pfeile (die eigenen Daten bleiben gelb und dominant).",
+      "Jeder Anflug endet in 10 ft Hover, dann senkrechte Landung. Neu: <b>Im Hover bleiben</b> (Einstellungen) – das Luftfahrzeug landet nicht, sondern hält die eingestellte Hover-Höhe (ft) für die Ground time.",
+      "Approach Plate: großer roter, gebogener <b>Go-around-Pfeil</b> (links oder rechts herum) am Rand des LZ-Details, wählbar unter „Go around (Formation)“; auch im PowerPoint-Export.",
+    ],
+  },
+  {
     version: 29,
     date: "2026-12-03",
     title: "Kleineres Planungsgebiet · nur Google-Luftbild · Hindernisfreiheit",

@@ -2,6 +2,14 @@
 
 Alle Änderungen an IP2TGT. Die App zeigt nach einem Update einmalig die Neuerungen an; der vollständige Changelog ist in der App über die Versionsnummer oben im Planungspanel oder „📋 Changelog“ erreichbar.
 
+## v30 – Ground time · Overshoot heading · Hover-Option · Go around auf der TAP (2026-12-04)
+
+- Approach Plate: Datum/Uhrzeit-Feld oben links ist jetzt breit genug (Text lief rechts über den Rand).
+- „Bodenzeit“ heißt jetzt Ground time und wird in Sekunden eingegeben; „Abflug °M“ heißt Overshoot heading.
+- Approach Plate: Overshoot headings aller anderen Luftfahrzeuge dezent als dünne weiße Pfeile (die eigenen Daten bleiben gelb und dominant).
+- Jeder Anflug endet in 10 ft Hover, dann senkrechte Landung. Neu: Im Hover bleiben (Einstellungen) – das Luftfahrzeug landet nicht, sondern hält die eingestellte Hover-Höhe (ft) für die Ground time.
+- Approach Plate: großer roter, gebogener Go-around-Pfeil (links oder rechts herum) am Rand des LZ-Details, wählbar unter „Go around (Formation)“; auch im PowerPoint-Export.
+
 ## v29 – Kleineres Planungsgebiet · nur Google-Luftbild · Hindernisfreiheit (2026-12-03)
 
 - Planungsgebiet deutlich kleiner: nur noch ±3 km um die Landezone(n); der Routenteil außerhalb wird bei Bedarf online ergänzt.

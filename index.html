@@ -26,7 +26,7 @@
       rel="stylesheet"
     />
     <link href="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
-    <link href="css/style.css?v=29" rel="stylesheet" />
+    <link href="css/style.css?v=30" rel="stylesheet" />
     <script src="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Cesium.js"></script>
   </head>
   <body>
@@ -53,7 +53,7 @@
         </div>
         <div>
           <h1>IP <span>→</span> TGT</h1>
-          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v29</button></p>
+          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v30</button></p>
         </div>
         <button id="tutBtn" class="icon-btn" title="Tutorial / Anleitung (?)" aria-label="Tutorial öffnen">?</button>
         <button id="panelClose" class="icon-btn" title="Panel einklappen (P)">⟨</button>
@@ -186,10 +186,18 @@
               ><input id="plDiameter" type="number" min="10" max="400" step="5" value="60"
             /></label>
           </div>
-          <p class="muted small hint">LZ-Name, Callsign und Abflugkurs kommen aus der jeweiligen LZ oben.</p>
+          <p class="muted small hint">LZ-Name, Callsign und Overshoot heading kommen aus der jeweiligen LZ oben.</p>
           <label class="field"
             ><span>Remarks</span><input id="plRemarks" type="text" placeholder="z. B. Hochspannungsleitung N"
           /></label>
+          <label class="field"
+            ><span>Go around (Formation)</span
+            ><select id="plGoAround" title="Großer roter Pfeil am Rand des LZ-Details">
+              <option value="">kein Pfeil</option>
+              <option value="left">links herum</option>
+              <option value="right">rechts herum</option>
+            </select></label
+          >
           <label class="field"
             ><span>Kartenhintergrund</span
             ><select id="plMap">
@@ -262,7 +270,7 @@
                 ><input id="leadIn" type="number" min="0" max="5" step="0.1" value="0.5"
               /></label>
               <label class="field"
-                ><span>Hover-Höhe (ft)</span><input id="hoverH" type="number" min="3" max="60" step="1" value="10"
+                ><span title="Gilt nur mit „Im Hover bleiben“; der Anflug endet immer in 10 ft">Hover-Höhe (ft)</span><input id="hoverH" type="number" min="1" max="200" step="1" value="10"
               /></label>
               <label class="field"
                 ><span>Sinkrate Aufsetzen (ft/s)</span
@@ -273,6 +281,10 @@
                 ><input id="forestHeight" type="number" min="5" max="50" step="1" value="22"
               /></label>
             </div>
+            <label class="check"
+              ><input id="hoverOnly" type="checkbox" /> Im Hover bleiben (nicht landen) – Anflug endet in 10 ft, dann
+              senkrecht auf die Hover-Höhe; Ground time = Zeit im Hover</label
+            >
             <label class="check"
               ><input id="obstacles" type="checkbox" checked /> Gebäude, Bäume, Leitungen &amp; Masten im Höhenprofil
               berücksichtigen (überfliegen)</label
@@ -556,6 +568,6 @@
       </div>
     </dialog>
 
-    <script type="module" src="js/app.js?v=29"></script>
+    <script type="module" src="js/app.js?v=30"></script>
   </body>
 </html>

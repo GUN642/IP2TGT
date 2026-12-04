@@ -23,7 +23,7 @@ const STEPS = [
         <li><code>51.1146, 9.2858</code> · <code>N51 06.876 E009 17.148</code></li>
       </ul>
       <p>Daneben: <b>Karte</b> (Punkt auf der Karte wählen) und <b>GPS</b> (aktuellen Standort übernehmen).
-      Darunter je LZ: <b>Muster</b>, <b>Callsign</b>, <b>IP-Zeit</b>, <b>Bodenzeit</b> und <b>Abflugkurs</b>.</p>`,
+      Darunter je LZ: <b>Muster</b>, <b>Callsign</b>, <b>IP-Zeit</b>, <b>Ground time</b> (s) und <b>Overshoot heading</b>.</p>`,
   },
   {
     title: "1b · Mehrere LZs & Deconfliction",
@@ -32,7 +32,7 @@ const STEPS = [
       jeder landet in seiner eigenen LZ.</p>
       <ul>
         <li><b>IP-Zeit</b> (+m:ss): wann das Luftfahrzeug den IP passiert, relativ zum ersten (neue LZ: +3 s).</li>
-        <li><b>Bodenzeit</b>: wie lange es in der LZ steht; danach hebt es ab und fliegt auf dem <b>Abflugkurs</b> weg.</li>
+        <li><b>Ground time</b> (Sekunden): wie lange es in der LZ steht (bzw. im Hover bleibt); danach hebt es ab und fliegt auf dem <b>Overshoot heading</b> weg. Der Anflug endet immer in 10 ft; mit <i>Im Hover bleiben</i> (Einstellungen) landet es nicht, sondern hält die eingestellte Hover-Höhe.</li>
         <li><b>★ Eigene</b>: das Luftfahrzeug, in dessen Cockpit du sitzt (HUD, Telemetrie).</li>
       </ul>
       <p>Im 3D-Anflug fliegen alle gleichzeitig, mit Callsign über dem Luftfahrzeug. Die Box <b>Verkehr</b> zeigt Abstand,
@@ -102,7 +102,7 @@ const STEPS = [
     title: "8 · Target Approach Plate",
     img: ["plate.jpg"],
     html: `<p>Im Panel unter <i>Target Approach Plate</i> die <b>Landezone</b> wählen (bei mehreren LZs), Sequence,
-      Alternate usw. ergänzen und <b>📄 Approach Plate erstellen</b> wählen. LZ-Name, Callsign und Abflugkurs kommen aus der LZ.</p>
+      Alternate usw. ergänzen und <b>📄 Approach Plate erstellen</b> wählen. LZ-Name, Callsign und Overshoot heading kommen aus der LZ. Optional zeigt ein roter Pfeil die Go-around-Richtung der Formation.</p>
       <ul>
         <li>Links die Strecke IP → TGT mit Distanzmarken, Kurs und Zeit, rechts das LZ-Detail mit Abständen zu Hindernissen.</li>
         <li>Die übrigen LZs vom selben IP sind gestrichelt eingezeichnet; Hubschraubersymbole maßstabsgetreu mit Chalk-Markierung.</li>
