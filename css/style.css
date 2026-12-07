@@ -560,6 +560,7 @@ input[type="range"] {
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 12px 16px 16px;
   border-top: 1px solid var(--line);
@@ -591,6 +592,21 @@ input[type="range"] {
   filter: brightness(1.08);
 }
 .btn.primary:disabled {
+  filter: grayscale(0.8) brightness(0.7);
+  cursor: progress;
+}
+/* Approach Plate: ebenso auffällig wie „Anflug starten“, in TAP-Gelb, volle Breite unten */
+.btn.plate {
+  flex: 1 1 100%;
+  background: #ffd23f;
+  color: #1d1700;
+  border-color: transparent;
+  box-shadow: 0 8px 22px rgba(255, 210, 63, 0.22);
+}
+.btn.plate:hover {
+  filter: brightness(1.06);
+}
+.btn.plate:disabled {
   filter: grayscale(0.8) brightness(0.7);
   cursor: progress;
 }

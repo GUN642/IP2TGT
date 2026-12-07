@@ -102,7 +102,7 @@ const STEPS = [
     title: "8 · Target Approach Plate",
     img: ["plate.jpg"],
     html: `<p>Im Panel unter <i>Target Approach Plate</i> die <b>Landezone</b> wählen (bei mehreren LZs), Sequence,
-      Alternate usw. ergänzen und <b>📄 Approach Plate erstellen</b> wählen. LZ-Name, Callsign und Overshoot heading kommen aus der LZ. Optional zeigt ein roter Pfeil die Go-around-Richtung der Formation.</p>
+      Alternate usw. ergänzen und den gelben Knopf <b>📄 Approach Plate erstellen</b> ganz unten wählen. LZ-Name, Callsign und Overshoot heading kommen aus der LZ. Optional zeigt ein roter Pfeil die Go-around-Richtung der Formation.</p>
       <ul>
         <li>Links die Strecke IP → TGT mit Distanzmarken, Kurs und Zeit, rechts das LZ-Detail mit Abständen zu Hindernissen.</li>
         <li>Die übrigen LZs vom selben IP sind gestrichelt eingezeichnet; Hubschraubersymbole maßstabsgetreu mit Chalk-Markierung.</li>

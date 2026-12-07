@@ -3,6 +3,14 @@
 
 export const CHANGELOG = [
   {
+    version: 37,
+    date: "2026-12-07",
+    title: "Approach-Plate-Knopf gut sichtbar unten",
+    items: [
+      "Der Knopf <b>📄 Approach Plate erstellen</b> sitzt jetzt ganz unten im Menü, gelb hervorgehoben und genauso gut erkennbar wie „▶ Anflug starten“.",
+    ],
+  },
+  {
     version: 36,
     date: "2026-12-04",
     title: "Overpass nur noch über Server in Deutschland/EU",

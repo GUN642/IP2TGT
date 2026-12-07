@@ -2,6 +2,10 @@
 
 Alle Änderungen an IP2TGT. Die App zeigt nach einem Update einmalig die Neuerungen an; der vollständige Changelog ist in der App über die Versionsnummer oben im Planungspanel oder „📋 Changelog“ erreichbar.
 
+## v37 – Approach-Plate-Knopf gut sichtbar unten (2026-12-07)
+
+- Der Knopf „📄 Approach Plate erstellen“ sitzt jetzt ganz unten im Menü, gelb hervorgehoben und genauso gut erkennbar wie „▶ Anflug starten“.
+
 ## v36 – Overpass nur noch über Server in Deutschland/EU (2026-12-04)
 
 - Datenschutz/OPSEC: OSM-Abfragen (Hindernisse, Gebäude) gehen nur noch an Overpass-Server in Deutschland/EU; der russische Ausweichserver (maps.mail.ru) ist entfernt.

@@ -26,7 +26,7 @@
       rel="stylesheet"
     />
     <link href="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
-    <link href="css/style.css?v=36" rel="stylesheet" />
+    <link href="css/style.css?v=37" rel="stylesheet" />
     <script src="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Cesium.js"></script>
   </head>
   <body>
@@ -53,7 +53,7 @@
         </div>
         <div>
           <h1>IP <span>→</span> TGT</h1>
-          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v36</button></p>
+          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v37</button></p>
         </div>
         <button id="tutBtn" class="icon-btn" title="Tutorial / Anleitung (?)" aria-label="Tutorial öffnen">?</button>
         <button id="panelClose" class="icon-btn" title="Panel einklappen (P)">⟨</button>
@@ -207,7 +207,6 @@
               <option value="osm">OpenStreetMap</option>
             </select></label
           >
-          <button id="plateBtn" class="btn ghost wide">📄 Approach Plate erstellen</button>
         </section>
 
         <section>
@@ -361,6 +360,9 @@
         <button id="previewBtn" class="btn ghost" title="Route auf der Karte anzeigen">Route zeigen</button>
         <button id="shareBtn" class="btn ghost" title="Mission als Link kopieren">Link</button>
         <button id="startBtn" class="btn primary">▶ Anflug starten</button>
+        <button id="plateBtn" class="btn plate" title="Target Approach Plate für die gewählte LZ erstellen">
+          📄 Approach Plate erstellen
+        </button>
       </footer>
     </aside>
     <button id="panelOpen" class="glass icon-btn floating" title="Planung öffnen (P)" hidden>☰</button>
@@ -578,6 +580,6 @@
       </div>
     </dialog>
 
-    <script type="module" src="js/app.js?v=36"></script>
+    <script type="module" src="js/app.js?v=37"></script>
   </body>
 </html>
