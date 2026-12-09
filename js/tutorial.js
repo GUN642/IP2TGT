@@ -23,7 +23,7 @@ const STEPS = [
         <li><code>51.1146, 9.2858</code> · <code>N51 06.876 E009 17.148</code></li>
       </ul>
       <p>Daneben: <b>Karte</b> (Punkt auf der Karte wählen) und <b>GPS</b> (aktuellen Standort übernehmen).
-      Darunter je LZ: <b>Muster</b>, <b>Callsign</b>, <b>IP-Zeit</b>, <b>Ground time</b> (s) und <b>Overshoot heading</b>.</p>`,
+      Darunter je LZ: <b>Muster</b>, <b>Callsign</b>, <b>Ground time</b> (s) und <b>Overshoot heading</b>.</p>`,
   },
   {
     title: "1b · Mehrere LZs & Deconfliction",
@@ -31,7 +31,7 @@ const STEPS = [
     html: `<p>Mit <b>＋ Weitere LZ / Luftfahrzeug</b> planst du mehrere Hubschrauber über <b>einen gemeinsamen IP</b> –
       jeder landet in seiner eigenen LZ.</p>
       <ul>
-        <li><b>IP-Zeit</b> (+m:ss): wann das Luftfahrzeug den IP passiert, relativ zum ersten (neue LZ: +3 s).</li>
+        <li><b>Anflugreihenfolge am IP</b>: Liste unter den LZs – mit ⠿ ziehen oder ▲▼ umsortieren. Standard-Abstand 3 s (einstellbar), je Luftfahrzeug auch ein eigener Abstand zum Vorgänger.</li>
         <li><b>Ground time</b> (Sekunden): wie lange es in der LZ steht (bzw. im Hover bleibt); danach hebt es ab und fliegt auf dem <b>Overshoot heading</b> weg. Zur Landung endet der Anflug in 10 ft; mit <i>Im Hover bleiben</i> (je LZ) endet er direkt in der eingestellten Hover-Höhe (ft) und das Luftfahrzeug landet nicht.</li>
         <li><b>★ Eigene</b>: das Luftfahrzeug, in dessen Cockpit du sitzt (HUD, Telemetrie).</li>
       </ul>
@@ -106,6 +106,7 @@ const STEPS = [
       <ul>
         <li>Links die Strecke IP → TGT mit Distanzmarken, Kurs und Zeit, rechts das LZ-Detail mit Abständen zu Hindernissen.</li>
         <li>Die übrigen LZs vom selben IP sind gestrichelt eingezeichnet; Hubschraubersymbole maßstabsgetreu mit Chalk-Markierung.</li>
+        <li><b>Darstellung</b> (im Panel oder 👁 im Plate-Fenster): je Seite wählen, was gezeichnet wird – z. B. bei vielen Luftfahrzeugen nur die eigene LZ.</li>
         <li>Leitungen, Masten und Hindernisse sind rot eingezeichnet.</li>
         <li>Hintergrund oben umschaltbar: Luftbild Google, 3D-Globus, Topo oder OSM.</li>
         <li>Export als <b>PowerPoint</b> (alles bearbeitbar), <b>PNG</b> oder <b>Drucken/PDF</b> (A4 quer).</li>

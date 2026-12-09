@@ -2,7 +2,7 @@
 // Erzeugt eine vorab berechnete Trajektorie (zeitlich abgetastet), damit
 // Pause/Spulen jederzeit deterministisch funktioniert.
 
-import { direct } from "./geo.js?v=37";
+import { direct } from "./geo.js?v=38";
 
 export const PHASES = {
   LEADIN: "ANFLUG IP",
@@ -177,8 +177,8 @@ export function makePath(wps, ds, turnR = 0) {
 }
 
 /** Kurvenradius bei Standard-Querneigung (25°) */
-// Hindernisfreiheit im End-/Abflug: Abstand (m), freier Radius um die LZ (m), Sink-/Steiggradient
-const OBST_CLEAR = 10;
+// Hindernisfreiheit im End-/Abflug: Abstand (m, ca. 10 ft), freier Radius um die LZ (m), Sink-/Steiggradient
+const OBST_CLEAR = 3.05; // ca. 10 ft über Hindernisoberkante
 const OBST_FREE = 15;
 const OBST_SINK = 0.8;
 const OBST_CLIMB = 0.3;

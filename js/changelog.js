@@ -3,6 +3,16 @@
 
 export const CHANGELOG = [
   {
+    version: 38,
+    date: "2026-12-09",
+    title: "Anflugreihenfolge, Plate-Darstellung, Überflug von Hindernissen",
+    items: [
+      "Neue <b>Anflugreihenfolge am IP</b> unter den Landezonen: Luftfahrzeuge mit ⠿ ziehen oder ▲▼ umsortieren. Standard-Abstand 3 s (einstellbar), je Luftfahrzeug auch ein eigener Abstand zum Vorgänger. Das Feld „IP-Zeit“ je LZ entfällt (bisherige Zeiten werden übernommen).",
+      "Approach Plate: neue Auswahl <b>Darstellung</b> (im Panel und als 👁 im Plate-Fenster) – je Seite festlegen, was gezeichnet wird (andere LZs, Namen, Overshoot headings, Hubschrauber, Hindernisse, Abstandsmaße …). Standard alles an; „Nur eigene LZ“ für viele Luftfahrzeuge.",
+      "Flugprofil: Bäume, Wald, Gebäude, Leitungen und Masten werden nur noch mit ca. 10 ft Abstand überflogen statt in voller Anflughöhe; über Grund bleibt die eingestellte Höhe. Dadurch kein starkes Steigen und Sinken mehr über Waldkanten.",
+    ],
+  },
+  {
     version: 37,
     date: "2026-12-07",
     title: "Approach-Plate-Knopf gut sichtbar unten",

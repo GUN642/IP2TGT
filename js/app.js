@@ -1,23 +1,23 @@
 // IP2TGT – Hauptanwendung: UI, Szenen-Setup, Kameras, Simulationsschleife.
 
-import * as geo from "./geo.js?v=37";
-import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=37";
-import { getHelicopterDef } from "./models.js?v=37";
-import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=37";
-import { VisualMode } from "./nvg.js?v=37";
-import { Hud } from "./hud.js?v=37";
-import { mountCockpit, moveCockpit } from "./cockpit.js?v=37";
-import { createCapture } from "./capture.js?v=37";
-import { initTutorial } from "./tutorial.js?v=37";
-import { initChangelog, APP_VERSION } from "./changelog.js?v=37";
-import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=37";
-import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=37";
-import { loadObstacles, obstacleQuery } from "./obstacles.js?v=37";
-import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=37";
-import { renderPlate } from "./plate.js?v=37";
-import { googleTile, googleImageryProvider, setImageryKeys } from "./imagery.js?v=37";
-import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=37";
-import { SkyFx } from "./skyfx.js?v=37";
+import * as geo from "./geo.js?v=38";
+import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=38";
+import { getHelicopterDef } from "./models.js?v=38";
+import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=38";
+import { VisualMode } from "./nvg.js?v=38";
+import { Hud } from "./hud.js?v=38";
+import { mountCockpit, moveCockpit } from "./cockpit.js?v=38";
+import { createCapture } from "./capture.js?v=38";
+import { initTutorial } from "./tutorial.js?v=38";
+import { initChangelog, APP_VERSION } from "./changelog.js?v=38";
+import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=38";
+import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=38";
+import { loadObstacles, obstacleQuery } from "./obstacles.js?v=38";
+import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=38";
+import { renderPlate } from "./plate.js?v=38";
+import { googleTile, googleImageryProvider, setImageryKeys } from "./imagery.js?v=38";
+import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=38";
+import { SkyFx } from "./skyfx.js?v=38";
 
 const Cesium = window.Cesium;
 const { NM, FT, KT } = geo;
@@ -83,6 +83,8 @@ const DEFAULTS = {
   plRemarks: "",
   plMap: "aerial",
   plGoAround: "",
+  plShow: null,
+  ipSpacing: 3,
   profileMode: "terrain",
   trees: true,
   obstShow: true,
@@ -99,12 +101,13 @@ const DEFAULTS = {
 };
 const cfg = Object.assign({}, DEFAULTS, store.get("cfg", {}));
 // Landezonen: jede mit Muster, Callsign, Zeit am IP, Ground time (s) und Overshoot heading (früher: eine LZ)
-const newLz = (o = {}) => ({ name: "", pos: "", heli: "CH53", cs: "", ipT: 0, ground: 60, dep: "", hover: false, hoverFt: 10, ...o });
+const newLz = (o = {}) => ({ name: "", pos: "", heli: "CH53", cs: "", ipT: 0, seq: undefined, gap: "", ground: 60, dep: "", hover: false, hoverFt: 10, ...o });
 if (!Array.isArray(cfg.lzs) || !cfg.lzs.length)
   cfg.lzs = [
     newLz({ name: cfg.plLz || "LZ", pos: cfg.tgt, heli: cfg.heli, cs: cfg.plCallsign || "", dep: cfg.plDep ?? "" }),
   ];
 cfg.lzs = cfg.lzs.map((l) => newLz(l));
+migrateOrder(cfg.lzs);
 // v30 hatte eine gemeinsame Hover-Option für alle LZs -> auf jede LZ übertragen
 if (cfg.hoverOnly) {
   for (const l of cfg.lzs) Object.assign(l, { hover: true, hoverFt: +cfg.hoverH || 10 });
@@ -164,8 +167,10 @@ setImageryKeys(keys);
       const list = JSON.parse(h.get("lzs"));
       if (Array.isArray(list) && list.length)
         cfg.lzs = list.map((l) =>
-          newLz({ name: l.n, pos: l.p, heli: l.h, cs: l.c, ipT: +l.t || 0, ground: +l.g || 0, dep: l.d ?? "", hover: +l.v > 0, hoverFt: +l.v || 10 }),
+          newLz({ name: l.n, pos: l.p, heli: l.h, cs: l.c, ipT: +l.t || 0, seq: l.q, gap: l.s ?? "", ground: +l.g || 0, dep: l.d ?? "", hover: +l.v > 0, hoverFt: +l.v || 10 }),
         );
+      if (h.has("sp")) cfg.ipSpacing = Math.max(0, parseFloat(h.get("sp")) || 0);
+      migrateOrder(cfg.lzs);
       cfg.own = h.has("own") ? +h.get("own") : 0;
     } catch (e) {
       console.warn("Link: LZs", e);
@@ -368,7 +373,37 @@ let mission = null;
 const LZ_COLORS = ["#ff5c7a", "#5cc8ff", "#c38bff", "#ffd84d", "#7dff8a", "#ff9e5c", "#5cffe1", "#ff7de9"];
 const lzColor = (i) => LZ_COLORS[i % LZ_COLORS.length];
 const DEP_LEN = 3000; // dargestellte Abflugstrecke ab LZ (m)
-const IP_SPACING = 3; // s Abstand am IP zwischen aufeinanderfolgenden Luftfahrzeugen
+const OBST_OVER = 10 * FT; // Überflughöhe über Bäumen/Hindernissen (m)
+const IP_SPACING = 3; // s Standard-Abstand am IP zwischen aufeinanderfolgenden Luftfahrzeugen
+
+// ---------------------------------------------------------------------------
+// Anflugreihenfolge: lz.seq = Position am IP (0 = erstes Lfz), lz.gap = eigener Abstand zum
+// Vorgänger in s ("" = Standardabstand cfg.ipSpacing). lz.ipT wird daraus berechnet.
+// ---------------------------------------------------------------------------
+const spacing = () => clamp(isFinite(+cfg.ipSpacing) ? +cfg.ipSpacing : IP_SPACING, 0, 600);
+const gapOf = (l) => (l.gap === "" || l.gap == null || !isFinite(+l.gap) ? spacing() : clamp(+l.gap, 0, 600));
+const seqOrder = () =>
+  cfg.lzs.map((_, i) => i).sort((a, b) => (cfg.lzs[a].seq ?? Infinity) - (cfg.lzs[b].seq ?? Infinity) || a - b);
+function normalizeOrder() {
+  let t = 0;
+  seqOrder().forEach((i, r) => {
+    const l = cfg.lzs[i];
+    l.seq = r;
+    if (r > 0) t += gapOf(l);
+    l.ipT = t;
+  });
+}
+/** Ältere Daten (nur IP-Zeit je LZ): Reihenfolge und abweichende Abstände aus den Zeiten übernehmen */
+function migrateOrder(lzs) {
+  if (lzs.every((l) => Number.isFinite(+l.seq) && l.seq !== "" && l.seq != null)) return;
+  const sp = isFinite(+cfg.ipSpacing) ? +cfg.ipSpacing : 3;
+  const ord = lzs.map((_, i) => i).sort((a, b) => (+lzs[a].ipT || 0) - (+lzs[b].ipT || 0) || a - b);
+  ord.forEach((i, r) => {
+    lzs[i].seq = r;
+    const d = r ? Math.round((+lzs[i].ipT || 0) - (+lzs[ord[r - 1]].ipT || 0)) : 0;
+    lzs[i].gap = r && d !== sp ? d : "";
+  });
+}
 const HELI_NAMES = { CH53: "CH-53", CH47: "CH-47F", H145: "H145M" };
 
 function readNumber(id, def) {
@@ -532,6 +567,7 @@ function computeMission() {
       descRate,
       ete,
       ipT: ipT - t0,
+      seq: +lz.seq || 0,
       ground,
       depMag,
       depTrue,
@@ -811,7 +847,7 @@ function renderLzCards() {
             .join("")}
         </select></label>
         <label class="field w3"><span>Callsign</span><input class="lz-cs" type="text" spellcheck="false" placeholder="z. B. HAWK 1${i + 1}" value="${escapeHtml(lz.cs)}" /></label>
-        <label class="field w2"><span title="Zeit am IP relativ zum ersten Luftfahrzeug">IP-Zeit +m:ss</span><input class="lz-ipt" type="text" inputmode="decimal" placeholder="0:00" value="${lz.ipT ? fmtMinSec(lz.ipT) : ""}" /></label>
+        <div class="field w2"><span title="Position in der Anflugreihenfolge und Zeit am IP (Reihenfolge unten unter „Anflugreihenfolge“ ändern)">Anflug · IP</span><output class="lz-seqout">${n > 1 ? `${lz.seq + 1}. · +${fmtMinSec(lz.ipT)}` : "1. · +0:00"}</output></div>
         <label class="field w2"><span title="Zeit in der LZ (am Boden bzw. im Hover) in Sekunden">Ground time (s)</span><input class="lz-gnd" type="number" min="0" max="3600" step="1" inputmode="numeric" placeholder="0" value="${Math.round(+lz.ground || 0)}" /></label>
         <label class="field w2 lz-depf"><span title="Abflugkurs nach der Ground time (leer = wie Anflug)">Overshoot heading °M</span><input class="lz-dep" type="number" min="0" max="360" step="1" placeholder="= Anflug" value="${escapeHtml(lz.dep)}" /></label>
         <div class="lz-hov">
@@ -824,6 +860,114 @@ function renderLzCards() {
     )
     .join("");
   $("lzCount").textContent = n > 1 ? `${n} LZs` : "";
+  renderSeq();
+}
+
+/** Anflugreihenfolge (ab 2 LZs): Liste zum Umsortieren (Ziehen oder ▲▼) + Abstände */
+function renderSeq() {
+  const box = $("seqBox");
+  const n = cfg.lzs.length;
+  box.hidden = n < 2;
+  if (n < 2) return;
+  const sp = spacing();
+  if (document.activeElement !== $("ipSpacing")) $("ipSpacing").value = sp;
+  $("seqList").innerHTML = seqOrder()
+    .map((i, r) => {
+      const l = cfg.lzs[i];
+      const who = escapeHtml((l.cs || "").trim() || (l.name || "").trim() || `LZ ${i + 1}`);
+      const sub = (l.cs || "").trim() && (l.name || "").trim() ? escapeHtml(l.name.trim()) : "";
+      return `<li data-i="${i}" style="--lzc:${lzColor(i)}">
+        <span class="seq-grip" title="Ziehen zum Verschieben" aria-hidden="true">⠿</span>
+        <span class="seq-n">${r + 1}.</span>
+        <span class="seq-who" title="LZ ${i + 1}${sub ? " · " + sub : ""}"><b>${who}</b>${sub ? `<i>${sub}</i>` : ""}</span>
+        ${
+          r
+            ? `<label class="seq-gap" title="Abstand zum Vorgänger am IP (leer = Standard ${sp} s)">+<input type="number" min="0" max="600" step="1" inputmode="numeric" placeholder="${sp}" value="${l.gap === "" || l.gap == null ? "" : +l.gap}" />s</label>`
+            : `<span class="seq-gap first">—</span>`
+        }
+        <span class="seq-t" title="Zeit am IP">+${fmtMinSec(l.ipT)}</span>
+        <span class="seq-mv">
+          <button type="button" class="icon-btn seq-up" title="Früher anfliegen" aria-label="${who} nach vorne"${r ? "" : " disabled"}>▲</button>
+          <button type="button" class="icon-btn seq-dn" title="Später anfliegen" aria-label="${who} nach hinten"${r < n - 1 ? "" : " disabled"}>▼</button>
+        </span>
+      </li>`;
+    })
+    .join("");
+}
+
+function bindSeq() {
+  const list = $("seqList");
+  const applyDom = () => {
+    [...list.children].forEach((li, r) => (cfg.lzs[+li.dataset.i].seq = r));
+    refreshLzCards();
+  };
+  // Zeiten in Liste/Karten aktualisieren, ohne das Eingabefeld neu aufzubauen
+  const retime = () => {
+    normalizeOrder();
+    for (const li of list.children) li.querySelector(".seq-t").textContent = `+${fmtMinSec(cfg.lzs[+li.dataset.i].ipT)}`;
+    document.querySelectorAll(".lz-card").forEach((c, i) => {
+      const o = c.querySelector(".lz-seqout");
+      if (o) o.textContent = `${cfg.lzs[i].seq + 1}. · +${fmtMinSec(cfg.lzs[i].ipT)}`;
+    });
+    for (const inp of list.querySelectorAll(".seq-gap input")) inp.placeholder = spacing();
+    saveCfg();
+    onMissionInput();
+  };
+  $("ipSpacing").addEventListener("input", (e) => {
+    const v = parseFloat(e.target.value);
+    cfg.ipSpacing = isFinite(v) ? clamp(v, 0, 600) : IP_SPACING;
+    retime();
+  });
+  $("ipSpacing").addEventListener("change", () => renderSeq());
+  list.addEventListener("input", (e) => {
+    const inp = e.target.closest(".seq-gap input");
+    if (!inp) return;
+    const v = parseFloat(inp.value);
+    cfg.lzs[+inp.closest("li").dataset.i].gap = isFinite(v) ? clamp(v, 0, 600) : "";
+    retime();
+  });
+  list.addEventListener("click", (e) => {
+    const b = e.target.closest(".seq-up, .seq-dn");
+    if (!b) return;
+    const li = b.closest("li");
+    if (b.classList.contains("seq-up") && li.previousElementSibling) list.insertBefore(li, li.previousElementSibling);
+    else if (b.classList.contains("seq-dn") && li.nextElementSibling) list.insertBefore(li.nextElementSibling, li);
+    const i = li.dataset.i;
+    applyDom();
+    list.querySelector(`li[data-i="${i}"] .${b.classList.contains("seq-up") ? "seq-up" : "seq-dn"}:not(:disabled)`)?.focus();
+  });
+  // Ziehen am Griff (Maus und Touch)
+  list.addEventListener("pointerdown", (e) => {
+    const grip = e.target.closest(".seq-grip");
+    if (!grip) return;
+    e.preventDefault();
+    const li = grip.closest("li");
+    const start = [...list.children].map((x) => x.dataset.i).join();
+    li.classList.add("dragging");
+    try {
+      grip.setPointerCapture(e.pointerId);
+    } catch {}
+    const move = (ev) => {
+      for (const x of list.children) {
+        if (x === li) continue;
+        const r = x.getBoundingClientRect();
+        if (ev.clientY < r.top || ev.clientY >= r.bottom) continue;
+        const before = ev.clientY < r.top + r.height / 2;
+        list.insertBefore(li, before ? x : x.nextSibling);
+        break;
+      }
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      li.classList.remove("dragging");
+      if ([...list.children].map((x) => x.dataset.i).join() !== start) applyDom();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  });
 }
 
 function bindLzCards() {
@@ -838,7 +982,6 @@ function bindLzCards() {
     else if (t.classList.contains("lz-pos")) lz.pos = t.value;
     else if (t.classList.contains("lz-cs")) lz.cs = t.value;
     else if (t.classList.contains("lz-heli")) lz.heli = t.value;
-    else if (t.classList.contains("lz-ipt")) lz.ipT = parseMinSec(t.value, 0);
     else if (t.classList.contains("lz-gnd")) lz.ground = Math.max(0, Math.round(parseFloat(t.value) || 0));
     else if (t.classList.contains("lz-dep")) lz.dep = t.value;
     else if (t.classList.contains("lz-hovon")) {
@@ -846,19 +989,9 @@ function bindLzCards() {
       card.querySelector(".lz-hovh").hidden = !t.checked;
     } else if (t.classList.contains("lz-hovft")) lz.hoverFt = Math.max(1, Math.round(parseFloat(t.value) || 10));
     if (t.classList.contains("lz-heli") && idxOf(t) === cfg.own) cfg.heli = t.value;
+    if (t.classList.contains("lz-name") || t.classList.contains("lz-cs")) renderSeq();
     onMissionInput();
   });
-  // Zeitfelder nach Verlassen einheitlich als m:ss anzeigen
-  list.addEventListener(
-    "blur",
-    (e) => {
-      const t = e.target;
-      if (!t.classList?.contains("lz-ipt")) return;
-      const lz = cfg.lzs[idxOf(t)];
-      t.value = lz.ipT ? fmtMinSec(lz.ipT) : "";
-    },
-    true,
-  );
   list.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
@@ -871,6 +1004,7 @@ function bindLzCards() {
       const lz = cfg.lzs[i];
       if ((lz.pos || lz.cs) && !confirm(`${lz.name || "LZ " + (i + 1)} entfernen?`)) return;
       cfg.lzs.splice(i, 1);
+      if (cfg.lzs.length === 1) cfg.lzs[0].gap = "";
       if (cfg.own >= i && cfg.own > 0) cfg.own--;
       cfg.own = clampIdx(cfg.own);
       refreshLzCards();
@@ -879,10 +1013,10 @@ function bindLzCards() {
   });
   $("lzAdd").addEventListener("click", () => {
     const prev = cfg.lzs[cfg.lzs.length - 1];
-    // Callsign hochzählen (HAWK 11 -> HAWK 12), IP-Zeit +30 s, Muster wie zuvor
+    // Callsign hochzählen (HAWK 11 -> HAWK 12), hinten in der Anflugreihenfolge, Muster wie zuvor
     const cs = (prev.cs || "").replace(/(\d+)\s*$/, (d) => String(+d + 1).padStart(d.length, "0"));
     cfg.lzs.push(
-      newLz({ heli: prev.heli, cs: cs !== prev.cs ? cs : "", ipT: (+prev.ipT || 0) + IP_SPACING, ground: prev.ground, name: "" }),
+      newLz({ heli: prev.heli, cs: cs !== prev.cs ? cs : "", seq: cfg.lzs.length, ground: prev.ground, name: "" }),
     );
     refreshLzCards();
     const cards = document.querySelectorAll(".lz-card");
@@ -893,6 +1027,7 @@ function bindLzCards() {
 }
 
 function refreshLzCards() {
+  normalizeOrder();
   renderLzCards();
   saveCfg();
   if (sim.traj) exitSim();
@@ -1534,7 +1669,7 @@ function refreshPlateLzSelect(legs) {
 }
 
 /** Reihenfolge am IP (für SEQUENCE, falls nicht eingetragen) */
-const ipOrder = (m) => [...m.legs].sort((a, b) => a.ipT - b.ipT || a.i - b.i);
+const ipOrder = (m) => [...m.legs].sort((a, b) => a.ipT - b.ipT || a.seq - b.seq || a.i - b.i);
 /** SEQUENCE: Anflugreihenfolge am IP als Callsigns (ohne Callsign: LZ-Name) */
 function autoSequence(m) {
   return ipOrder(m)
@@ -1605,6 +1740,7 @@ async function makePlate() {
       heli: m.heli,
       chalk: chalkOf(mAll, m),
       goAround: cfg.plGoAround,
+      show: plShow(),
       unit: UNIT(),
       astro: plateAstro(m),
       lzDiameter: Math.max(10, cfg.plDiameter || 60),
@@ -1722,8 +1858,12 @@ async function startMission() {
       const A = take(leg.path.pts.length);
       const Dp = take(leg.dep.pts.length - 1);
       const gTGT = A.g[A.g.length - 1];
-      // Bodenreferenz Anflug; die LZ selbst gilt als hindernisfrei
-      const raw = Float64Array.from(A.g.map((g, i) => Math.max(g, A.o[i])));
+      // Bodenreferenz Anflug; die LZ selbst gilt als hindernisfrei.
+      // Anflughöhe gilt über Grund; Bäume, Wald, Gebäude und Leitungen werden nur mit
+      // OBST_OVER (ca. 10 ft) Abstand überflogen statt mit der vollen Anflughöhe.
+      // (+1 m: die Glättung darf das Profil um bis zu 1 m unterschreiten)
+      const over = (g, o) => Math.max(g, o + OBST_OVER + 1 - leg.agl);
+      const raw = Float64Array.from(A.g.map((g, i) => over(g, A.o[i])));
       raw[raw.length - 1] = gTGT;
       let G = smoothGroundProfile(raw, ds, leg.gs);
       if (cfg.profileMode === "level") {
@@ -1735,7 +1875,7 @@ async function startMission() {
       }
       // Abflug: geländefolgend ab der LZ
       const rawD = Float64Array.from([gTGT, ...Dp.g.map((g, i) => Math.max(g, Dp.o[i]))]);
-      const Gd = smoothGroundProfile(rawD, ds, leg.gs);
+      const Gd = smoothGroundProfile(Float64Array.from([gTGT, ...Dp.g.map((g, i) => over(g, Dp.o[i]))]), ds, leg.gs);
       const params = {
         path: leg.path,
         sIP: leg.leadIn,
@@ -2879,8 +3019,10 @@ function togglePanel() {
 }
 
 // Eingaben initialisieren
+normalizeOrder();
 renderLzCards();
 bindLzCards();
+bindSeq();
 $("ipInput").value = cfg.ip;
 $("courseInput").value = cfg.course;
 $("distInput").value = cfg.dist;
@@ -3223,18 +3365,103 @@ $("plMap").addEventListener("change", (e) => {
   cfg.plMap = e.target.value;
   saveCfg();
 });
-$("plMapDlg").addEventListener("change", async (e) => {
-  cfg.plMap = $("plMap").value = e.target.value;
-  saveCfg();
-  if (!lastPlate) return;
+async function rerenderPlate(msg = "Karte wird geladen …") {
+  if (!lastPlate || !$("plateDlg").open) return;
   lastPlate.basemap = cfg.plMap;
-  $("plateStatus").textContent = "Karte wird geladen …";
+  lastPlate.show = plShow();
+  $("plateStatus").textContent = msg;
   const res = await renderPlate($("plateCanvas"), lastPlate, (t) => ($("plateStatus").textContent = t));
   if (res.cancelled) return;
   lastVector = res.vector;
   $("plateStatus").textContent = [res.tilesOk ? "" : "⚠ Kartenkacheln nicht erreichbar", plateDiag(res)]
     .filter(Boolean)
     .join(" · ");
+}
+$("plMapDlg").addEventListener("change", (e) => {
+  cfg.plMap = $("plMap").value = e.target.value;
+  saveCfg();
+  rerenderPlate();
+});
+
+// Darstellung der Plate: was links (Strecke) und rechts (LZ-Detail) gezeichnet wird – Standard alles an
+const PL_SHOW = [
+  [
+    "L",
+    "Links · Strecke IP → TGT",
+    [
+      ["others", "Andere LZs + Anflugwege"],
+      ["labels", "Namen/Callsigns anderer LZs"],
+      ["os", "Overshoot headings anderer"],
+      ["dist", "Distanzmarken"],
+      ["obst", "Hindernisse & Leitungen"],
+      ["astro", "Uhrzeit, Sonne & Mond"],
+    ],
+  ],
+  [
+    "R",
+    "Rechts · LZ-Detail",
+    [
+      ["others", "Andere LZs (Kreise)"],
+      ["syms", "Hubschrauber anderer LZs"],
+      ["labels", "Namen/Callsigns anderer LZs"],
+      ["os", "Overshoot headings anderer"],
+      ["ownSym", "Eigenes Hubschraubersymbol"],
+      ["obst", "Hindernisse"],
+      ["clear", "Abstandsmaße"],
+    ],
+  ],
+];
+function plShow() {
+  const o = {};
+  for (const [side, , items] of PL_SHOW) {
+    o[side] = {};
+    for (const [k] of items) o[side][k] = cfg.plShow?.[side]?.[k] !== false;
+  }
+  return o;
+}
+function renderPlShow() {
+  const sh = plShow();
+  let html = PL_SHOW.map(
+    ([side, title, items]) => `<fieldset><legend>${title}</legend>${items
+      .map(
+        ([k, lbl]) =>
+          `<label class="check"><input type="checkbox" data-side="${side}" data-k="${k}"${sh[side][k] ? " checked" : ""} /> ${lbl}</label>`,
+      )
+      .join("")}</fieldset>`,
+  ).join("");
+  html += `<div class="pl-show-btns"><button type="button" class="btn ghost" data-all="1">Alles an</button><button type="button" class="btn ghost" data-all="0">Nur eigene LZ</button></div>`;
+  document.querySelectorAll(".pl-show-grid").forEach((g) => (g.innerHTML = html));
+}
+let plShowTimer = 0;
+function onPlShowChange() {
+  saveCfg();
+  renderPlShow();
+  clearTimeout(plShowTimer);
+  plShowTimer = setTimeout(() => rerenderPlate("Plate wird neu gezeichnet …"), 350);
+}
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (!t.matches?.(".pl-show-grid input[type=checkbox]")) return;
+  cfg.plShow = plShow();
+  cfg.plShow[t.dataset.side][t.dataset.k] = t.checked;
+  onPlShowChange();
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest?.(".pl-show-grid [data-all]");
+  if (!b) return;
+  const on = b.dataset.all === "1";
+  cfg.plShow = plShow();
+  // „Nur eigene LZ“: alles zu anderen Luftfahrzeugen aus, eigene Inhalte bleiben
+  for (const side of ["L", "R"])
+    for (const k of Object.keys(cfg.plShow[side]))
+      cfg.plShow[side][k] = on || !["others", "labels", "os", "syms"].includes(k);
+  onPlShowChange();
+});
+renderPlShow();
+$("plShowBtn").addEventListener("click", () => {
+  const pop = $("plShowDlg");
+  pop.hidden = !pop.hidden;
+  $("plShowBtn").setAttribute("aria-expanded", String(!pop.hidden));
 });
 $("plateClose").addEventListener("click", () => $("plateDlg").close());
 $("plateDlg").addEventListener("close", () => pauseRendering(false));
@@ -3253,7 +3480,7 @@ $("platePptx").addEventListener("click", async () => {
   const b = $("platePptx");
   b.disabled = true;
   try {
-    const { exportPlatePptx } = await import("./pptx.js?v=37");
+    const { exportPlatePptx } = await import("./pptx.js?v=38");
     await exportPlatePptx(lastVector, plateName);
   } catch (e) {
     console.error(e);
@@ -3297,10 +3524,11 @@ $("shareBtn").addEventListener("click", async () => {
     p.set(
       "lzs",
       JSON.stringify(
-        cfg.lzs.map((l) => ({ n: l.name, p: l.pos, h: l.heli, c: l.cs, t: l.ipT, g: l.ground, d: l.dep, v: l.hover ? +l.hoverFt || 10 : 0 })),
+        cfg.lzs.map((l) => ({ n: l.name, p: l.pos, h: l.heli, c: l.cs, t: l.ipT, q: l.seq, s: l.gap, g: l.ground, d: l.dep, v: l.hover ? +l.hoverFt || 10 : 0 })),
       ),
     );
     p.set("own", cfg.own);
+    p.set("sp", cfg.ipSpacing);
   }
   if (cfg.approachMode === "ip") p.set("ip", cfg.ip);
   else {

@@ -26,7 +26,7 @@
       rel="stylesheet"
     />
     <link href="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
-    <link href="css/style.css?v=37" rel="stylesheet" />
+    <link href="css/style.css?v=38" rel="stylesheet" />
     <script src="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Cesium.js"></script>
   </head>
   <body>
@@ -53,7 +53,7 @@
         </div>
         <div>
           <h1>IP <span>→</span> TGT</h1>
-          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v37</button></p>
+          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v38</button></p>
         </div>
         <button id="tutBtn" class="icon-btn" title="Tutorial / Anleitung (?)" aria-label="Tutorial öffnen">?</button>
         <button id="panelClose" class="icon-btn" title="Panel einklappen (P)">⟨</button>
@@ -66,6 +66,16 @@
           <button id="lzAdd" class="btn ghost wide" title="Weiteres Luftfahrzeug mit eigener LZ – gemeinsamer IP">
             ＋ Weitere LZ / Luftfahrzeug
           </button>
+          <div id="seqBox" class="seq-box" hidden>
+            <div class="seq-head">
+              <b>Anflugreihenfolge am IP</b>
+              <label title="Standard-Abstand am IP zwischen aufeinanderfolgenden Luftfahrzeugen"
+                >Abstand <input id="ipSpacing" type="number" min="0" max="600" step="1" inputmode="numeric" value="3" /> s</label
+              >
+            </div>
+            <ol id="seqList"></ol>
+            <p class="muted small hint">⠿ ziehen oder ▲▼ zum Umsortieren · Abstand je Luftfahrzeug überschreibbar (leer = Standard)</p>
+          </div>
         </section>
 
         <section>
@@ -198,6 +208,10 @@
               <option value="right">rechts herum</option>
             </select></label
           >
+          <details class="pl-show" id="plShowPanel">
+            <summary>Darstellung auf der Plate (links / rechts)</summary>
+            <div class="pl-show-grid"></div>
+          </details>
           <label class="field"
             ><span>Kartenhintergrund</span
             ><select id="plMap">
@@ -279,7 +293,7 @@
             </div>
             <label class="check"
               ><input id="obstacles" type="checkbox" checked /> Gebäude, Bäume, Leitungen &amp; Masten im Höhenprofil
-              berücksichtigen (überfliegen)</label
+              berücksichtigen (mit ca. 10 ft überfliegen)</label
             >
           </details>
         </section>
@@ -521,6 +535,7 @@
           <option value="topo">Topo</option>
           <option value="osm">OSM</option>
         </select>
+        <button id="plShowBtn" class="icon-btn" title="Was links und rechts angezeigt wird" aria-expanded="false">👁 Darstellung</button>
         <span class="muted small" id="plateStatus"></span>
         <span class="spacer"></span>
         <button id="platePng" class="icon-btn" title="Als PNG speichern">⬇ PNG</button>
@@ -528,6 +543,7 @@
         <button id="platePrint" class="icon-btn" title="Drucken / als PDF speichern">🖨 Drucken / PDF</button>
         <button id="plateClose" class="icon-btn" title="Schließen">✕</button>
       </div>
+      <div id="plShowDlg" class="pl-show pl-show-pop" hidden><div class="pl-show-grid"></div></div>
       <div class="plate-wrap"><canvas id="plateCanvas"></canvas></div>
     </dialog>
 
@@ -580,6 +596,6 @@
       </div>
     </dialog>
 
-    <script type="module" src="js/app.js?v=37"></script>
+    <script type="module" src="js/app.js?v=38"></script>
   </body>
 </html>

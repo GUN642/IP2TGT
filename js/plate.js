@@ -1,9 +1,9 @@
 // Target Approach Plate: Kopfzeile, links Strecke IP -> TGT (Kurs oben), rechts LZ-Detail
 // mit LZ-Kreis, An-/Abflug und Abstandsmaßen zu Hindernissen. Zeichnung auf Canvas.
 
-import * as geo from "./geo.js?v=37";
-import { isBlankImage } from "./imagery.js?v=37";
-import { SYMBOLS } from "./symbols.js?v=37";
+import * as geo from "./geo.js?v=38";
+import { isBlankImage } from "./imagery.js?v=38";
+import { SYMBOLS } from "./symbols.js?v=38";
 
 const DEG = Math.PI / 180;
 const R_EARTH = 6371008.8;
@@ -714,6 +714,8 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
     diag: { globe: { ok: 0, fail: 0 }, bing: { ok: 0, fail: 0 },
       google: { ok: 0, fail: 0 }, esri: { fetch: { ok: 0, fail: 0 }, img: { ok: 0, fail: 0 } }, errors: [] },
   };
+  // Darstellungsoptionen je Seite (L = Strecke, R = LZ-Detail); fehlend = anzeigen
+  const S = (side, k) => P.show?.[side]?.[k] !== false;
   canvas.width = PLATE_W;
   canvas.height = PLATE_H;
   const ctx = canvas.getContext("2d");
@@ -791,14 +793,16 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
   keepCirc(ipP, 34);
   for (const o of P.others || []) {
     const q = projL(o.lat, o.lon);
-    keepSeg(ipP, q, 5);
-    keepCirc(q, 16);
-    if (isFinite(o.depTrue)) {
+    if (S("L", "others")) {
+      keepSeg(ipP, q, 5);
+      keepCirc(q, 16);
+    }
+    if (S("L", "os") && isFinite(o.depTrue)) {
       const e = geo.direct(o.lat, o.lon, o.depTrue, L * 0.06);
       keepSeg(q, projL(e.lat, e.lon), 5);
     }
   }
-  drawObstacles(ctx, projL, left, P, false);
+  if (S("L", "obst")) drawObstacles(ctx, projL, left, P, false);
   // Anflug unterhalb des IP
   line(ctx, ipIn, { x: ipP.x, y: ipP.y + 18 }, Y, 3, true);
   line(ctx, ipP, tgtP, Y, 3.5);
@@ -812,7 +816,7 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
   const nx = -(tgtP.y - ipP.y),
     ny = tgtP.x - ipP.x;
   const nl = Math.hypot(nx, ny);
-  for (let i = 1; i * step < L - step * 0.5; i++) {
+  for (let i = 1; S("L", "dist") && i * step < L - step * 0.5; i++) {
     const p = geo.direct(P.tgt.lat, P.tgt.lon, ipToTgt.course2 + 180, i * step);
     const q = projL(p.lat, p.lon);
     const red = i % 5 === 0;
@@ -833,6 +837,7 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
   for (const o of P.others || []) {
     const q = projL(o.lat, o.lon);
     if (!inRect(q, left)) continue;
+    if (S("L", "others")) {
     ctx.save();
     ctx.beginPath();
     ctx.rect(left.x, left.y, left.w, left.h);
@@ -848,8 +853,10 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
     ctx.restore();
     recLine(ipP, q, "#ffffff", 2, { dash: [12, 9] });
     circle(ctx, q, 11, { stroke: "#ffffff", width: 3 });
-    otherDeparture(ctx, projL, left, o, L * 0.06, 13);
-    labelBox(ctx, `${o.name}${o.cs ? " · " + o.cs : ""}`, q.x + 18, q.y, { size: 16, bg: "rgba(0,0,0,0.75)", fg: "#fff" });
+    }
+    if (S("L", "os")) otherDeparture(ctx, projL, left, o, L * 0.06, S("L", "others") ? 13 : 0);
+    if (S("L", "labels"))
+      labelBox(ctx, `${o.name}${o.cs ? " · " + o.cs : ""}`, q.x + 18, q.y, { size: 16, bg: "rgba(0,0,0,0.75)", fg: "#fff" });
   }
   // TGT-Kreis + IP-Quadrat
   circle(ctx, tgtP, rT, { stroke: Y, width: 3.5 });
@@ -862,7 +869,7 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
   const qb = { x: ipP.x + (tgtP.x - ipP.x) * 0.22, y: ipP.y + (tgtP.y - ipP.y) * 0.22 };
   labelBox(ctx, `${crsTxt}\n${eteTxt}`, qb.x - 80, qb.y, { anchor: "right", size: 24 });
   // Hindernisse auf der Strecke (Leitungskreuzungen)
-  for (const w of P.obstacles.wires || []) {
+  for (const w of S("L", "obst") ? P.obstacles.wires || [] : []) {
     const q = projL(w.lat, w.lon);
     if (q.y < left.y || q.y > left.y + left.h) continue;
     labelBox(ctx, `⚡ ${w.est ? "~" : ""}${Math.round(w.agl / geo.FT)} ft`, q.x + 22, q.y, {
@@ -888,7 +895,7 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
     northIndicator(ctx, sp[0], sp[1], 44, P.courseTrue);
   }
   // Anflugzeit, Sonne & Mond (Briefing)
-  if (P.astro && P.astro.length) {
+  if (S("L", "astro") && P.astro && P.astro.length) {
     const fs = 17;
     ctx.font = FONT(fs);
     const lines = P.astro.length;
@@ -931,7 +938,7 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
   keep = [];
   // Go around der Formation (links/rechts herum): unterste Ebene, alles andere liegt darüber
   if (P.goAround === "left" || P.goAround === "right") goAroundArrow(ctx, right, P.goAround);
-  drawObstacles(ctx, projR, right, P, true);
+  if (S("R", "obst")) drawObstacles(ctx, projR, right, P, true);
   const c = projR(P.tgt.lat, P.tgt.lon);
   const rPx = R / mppR;
   // Anflug von unten
@@ -953,24 +960,25 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
     P.heli ? loadSymbol(P.heli, P.chalk || 1) : null,
     ...(P.others || []).map((o) => (o.heli ? loadSymbol(o.heli, o.chalk || 0) : null)),
   ]);
-  if (syms[0]) drawSymbol(ctx, syms[0], c, 0, mppR);
+  if (syms[0] && S("R", "ownSym")) drawSymbol(ctx, syms[0], c, 0, mppR);
   else circle(ctx, c, 10, { fill: Y });
   labelBox(ctx, "TGT", c.x - rPx - 50, c.y, { anchor: "right" });
   // Weitere LZs im Detailausschnitt
   (P.others || []).forEach((o, i) => {
     const q = projR(o.lat, o.lon);
     if (!inRect(q, right)) return;
-    circle(ctx, q, Math.max(12, rPx * 0.6), { stroke: "#ffffff", width: 3, dash: [8, 6] });
-    otherDeparture(ctx, projR, right, o, R * 0.6 + viewM * 0.16, Math.max(12, rPx * 0.6));
-    if (syms[i + 1] && isFinite(o.courseTrue)) drawSymbol(ctx, syms[i + 1], q, o.courseTrue - P.courseTrue, mppR);
-    labelBox(ctx, `${o.name}${o.cs ? " · " + o.cs : ""}`, q.x + Math.max(12, rPx * 0.6) + 10, q.y, {
+    if (S("R", "others")) circle(ctx, q, Math.max(12, rPx * 0.6), { stroke: "#ffffff", width: 3, dash: [8, 6] });
+    if (S("R", "os")) otherDeparture(ctx, projR, right, o, R * 0.6 + viewM * 0.16, Math.max(12, rPx * 0.6));
+    if (S("R", "syms") && syms[i + 1] && isFinite(o.courseTrue)) drawSymbol(ctx, syms[i + 1], q, o.courseTrue - P.courseTrue, mppR);
+    if (S("R", "labels"))
+      labelBox(ctx, `${o.name}${o.cs ? " · " + o.cs : ""}`, q.x + Math.max(12, rPx * 0.6) + 10, q.y, {
       size: 16,
       bg: "rgba(0,0,0,0.75)",
       fg: "#fff",
     });
   });
   // Abstandsmaße zu Hindernissen
-  for (const cl of lzClearances(P, R)) {
+  for (const cl of S("R", "clear") ? lzClearances(P, R) : []) {
     const e = projR(cl.edge.lat, cl.edge.lon),
       o = projR(cl.obj.lat, cl.obj.lon);
     if (o.x < right.x || o.x > right.x + right.w || o.y < right.y || o.y > right.y + right.h) continue;

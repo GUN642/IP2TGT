@@ -2,6 +2,12 @@
 
 Alle Änderungen an IP2TGT. Die App zeigt nach einem Update einmalig die Neuerungen an; der vollständige Changelog ist in der App über die Versionsnummer oben im Planungspanel oder „📋 Changelog“ erreichbar.
 
+## v38 – Anflugreihenfolge, Plate-Darstellung, Überflug von Hindernissen (2026-12-09)
+
+- Neue Anflugreihenfolge am IP unter den Landezonen: Luftfahrzeuge mit ⠿ ziehen oder ▲▼ umsortieren. Standard-Abstand 3 s (einstellbar), je Luftfahrzeug auch ein eigener Abstand zum Vorgänger. Das Feld „IP-Zeit“ je LZ entfällt (bisherige Zeiten werden übernommen).
+- Approach Plate: neue Auswahl Darstellung (im Panel und als 👁 im Plate-Fenster) – je Seite festlegen, was gezeichnet wird (andere LZs, Namen, Overshoot headings, Hubschrauber, Hindernisse, Abstandsmaße …). Standard alles an; „Nur eigene LZ“ für viele Luftfahrzeuge.
+- Flugprofil: Bäume, Wald, Gebäude, Leitungen und Masten werden nur noch mit ca. 10 ft Abstand überflogen statt in voller Anflughöhe; über Grund bleibt die eingestellte Höhe. Dadurch kein starkes Steigen und Sinken mehr über Waldkanten.
+
 ## v37 – Approach-Plate-Knopf gut sichtbar unten (2026-12-07)
 
 - Der Knopf „📄 Approach Plate erstellen“ sitzt jetzt ganz unten im Menü, gelb hervorgehoben und genauso gut erkennbar wie „▶ Anflug starten“.

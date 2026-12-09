@@ -1934,3 +1934,196 @@ dialog.cl-dlg[open] {
   color: var(--accent, #42e3a0);
   font-weight: 600;
 }
+
+/* Anflugreihenfolge */
+.seq-box {
+  margin-top: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  padding: 10px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.seq-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.seq-head label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.seq-head input {
+  width: 58px;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+#seqList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#seqList li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--lzc);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 13px;
+}
+#seqList li.dragging {
+  opacity: 0.85;
+  background: rgba(66, 227, 160, 0.12);
+  border-color: var(--accent);
+}
+.seq-grip {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  padding: 4px 2px;
+}
+.seq-n {
+  width: 20px;
+  font-weight: 700;
+  text-align: right;
+}
+#seqList .lz-badge {
+  width: 20px;
+  height: 20px;
+  font-size: 11px;
+}
+.seq-who {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.seq-who i {
+  display: none;
+  font-style: normal;
+  color: var(--muted);
+  margin-left: 6px;
+  font-size: 12px;
+}
+.seq-gap {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.seq-gap.first {
+  width: 58px;
+  justify-content: center;
+}
+.seq-gap input {
+  width: 44px;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+.seq-t {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.seq-mv {
+  display: flex;
+  gap: 2px;
+}
+.seq-mv .icon-btn {
+  min-width: 26px;
+  width: 26px;
+  height: 26px;
+  font-size: 11px;
+  padding: 0;
+}
+.seq-mv .icon-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.lz-seqout {
+  display: block;
+  padding: 8px 9px;
+  font-size: 13px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* Darstellungsoptionen der Approach Plate */
+.pl-show summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+  margin: 4px 0 8px;
+}
+.pl-show-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.pl-show-grid fieldset {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 6px 8px 4px;
+  margin: 0;
+  min-width: 0;
+}
+.pl-show-grid legend {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 0 4px;
+}
+.pl-show-grid .check {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  font-size: 12px;
+  margin: 0 0 5px;
+}
+.pl-show-btns {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+}
+.pl-show-btns .btn {
+  flex: 1;
+  padding: 7px 8px;
+  font-size: 12px;
+}
+.pl-show-pop {
+  position: absolute;
+  z-index: 5;
+  top: 56px;
+  left: 12px;
+  width: min(520px, calc(100% - 24px));
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(12, 16, 22, 0.96);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+@media (max-width: 420px) {
+  .pl-show-grid {
+    grid-template-columns: 1fr;
+  }
+}
