@@ -2,6 +2,11 @@
 
 Alle Änderungen an IP2TGT. Die App zeigt nach einem Update einmalig die Neuerungen an; der vollständige Changelog ist in der App über die Versionsnummer oben im Planungspanel oder „📋 Changelog“ erreichbar.
 
+## v39 – Luftbilder aus eigenem WMS (Intranet) (2026-12-10)
+
+- Eigener Luftbilddienst (WMS), z. B. das GIS-Portal im Intranet: unter „🔑 API-Schlüssel & Luftbilddienst“ Adresse und Layer eintragen, dann unter Luftbild „Intranet-WMS“ wählen. Gilt für 3D-Globus, Kartenauswahl und Approach Plate.
+- Adresse und Layer bleiben nur in diesem Browser gespeichert und werden nicht in Missions-Links weitergegeben. Ist der Dienst nicht erreichbar (z. B. außerhalb des Intranets), wird automatisch Google verwendet.
+
 ## v38 – Anflugreihenfolge, Plate-Darstellung, Überflug von Hindernissen (2026-12-09)
 
 - Neue Anflugreihenfolge am IP unter den Landezonen: Luftfahrzeuge mit ⠿ ziehen oder ▲▼ umsortieren. Standard-Abstand 3 s (einstellbar), je Luftfahrzeug auch ein eigener Abstand zum Vorgänger. Das Feld „IP-Zeit“ je LZ entfällt (bisherige Zeiten werden übernommen).

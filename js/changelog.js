@@ -3,6 +3,15 @@
 
 export const CHANGELOG = [
   {
+    version: 39,
+    date: "2026-12-10",
+    title: "Luftbilder aus eigenem WMS (Intranet)",
+    items: [
+      "Eigener <b>Luftbilddienst (WMS)</b>, z. B. das GIS-Portal im Intranet: unter „🔑 API-Schlüssel &amp; Luftbilddienst“ Adresse und Layer eintragen, dann unter <i>Luftbild</i> „Intranet-WMS“ wählen. Gilt für 3D-Globus, Kartenauswahl und Approach Plate.",
+      "Adresse und Layer bleiben nur in diesem Browser gespeichert und werden nicht in Missions-Links weitergegeben. Ist der Dienst nicht erreichbar (z. B. außerhalb des Intranets), wird automatisch Google verwendet.",
+    ],
+  },
+  {
     version: 38,
     date: "2026-12-09",
     title: "Anflugreihenfolge, Plate-Darstellung, Überflug von Hindernissen",

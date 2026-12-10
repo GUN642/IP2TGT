@@ -231,6 +231,7 @@ h2 {
 input[type="text"],
 input[type="number"],
 input[type="password"],
+input[type="url"],
 input[type="date"],
 input[type="time"],
 select {

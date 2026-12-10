@@ -1,7 +1,7 @@
 // 2D-Kartenauswahl für TGT und IP (Leaflet): Klicken, Marker ziehen, Ortssuche, eigene GPS-Position.
 
-import * as geo from "./geo.js?v=38";
-import { googleTile } from "./imagery.js?v=38";
+import * as geo from "./geo.js?v=39";
+import { googleTile, wmsTile, wmsImgTile, wmsConfigured } from "./imagery.js?v=39";
 
 const LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/";
 const $ = (id) => document.getElementById(id);
@@ -124,14 +124,24 @@ function initMap() {
       return tile;
     },
   });
-  // Luftbild ausschließlich von Google
+  // Luftbild von Google bzw. vom eigenen WMS (Intranet; ohne CORS als normales Bild zur Anzeige)
   const google = new ChainLayer({ maxZoom: 21, maxNativeZoom: 20, sources: [googleTile], attribution: "Google" });
-  const bases = {
-    "Luftbild (Google)": google,
-    Topografisch: topo,
-    OpenStreetMap: osm,
-  };
-  (bases[store("layer")] || bases["Luftbild (Google)"]).addTo(map);
+  const bases = { "Luftbild (Google)": google };
+  if (wmsConfigured())
+    bases["Luftbild (Intranet-WMS)"] = new ChainLayer({
+      maxZoom: 21,
+      maxNativeZoom: 20,
+      sources: [wmsTile, wmsImgTile],
+      attribution: "Intranet-WMS",
+    });
+  bases.Topografisch = topo;
+  bases.OpenStreetMap = osm;
+  // gewählte Luftbildquelle der App hat Vorrang vor dem zuletzt gewählten Luftbild-Layer
+  let name = store("layer");
+  const wmsName = "Luftbild (Intranet-WMS)";
+  if (st.imagery === "wms" && bases[wmsName] && (!name || name === "Luftbild (Google)")) name = wmsName;
+  if (st.imagery !== "wms" && name === wmsName) name = "Luftbild (Google)";
+  (bases[name] || bases["Luftbild (Google)"]).addTo(map);
   L.control.layers(bases, null, { position: "topright" }).addTo(map);
   map.on("baselayerchange", (e) => store("layer", e.name));
   L.control.scale({ metric: true, imperial: false, position: "bottomleft" }).addTo(map);
@@ -342,6 +352,7 @@ export async function openMapPicker(opts) {
   st.deriveIp = opts.deriveIp || null;
   st.others = opts.others || [];
   st.tgtLabel = opts.tgtLabel || "LZ";
+  st.imagery = opts.imagery || "google";
   document.querySelector('#mapActive button[data-v="tgt"]').innerHTML =
     `<span class="dot tgt"></span> ${st.tgtLabel} setzen`;
   $("mapSearchInput").value = "";

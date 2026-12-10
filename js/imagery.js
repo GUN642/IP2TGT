@@ -1,5 +1,5 @@
 // Gemeinsame Luftbild-Helfer für Plate und Kartenauswahl:
-// Bing Maps Aerial über Cesium ion, Erkennung leerer Ersatzkacheln (z. B. von Proxys).
+// Google, eigener WMS (Intranet), Bing Maps Aerial über Cesium ion, Erkennung leerer Ersatzkacheln (z. B. von Proxys).
 
 const Cesium = window.Cesium;
 
@@ -168,5 +168,109 @@ export function esriImgTile(x, y, z) {
       resolve(null);
     };
     im.src = `${ESRI}${z}/${y}/${x}`;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Eigener WMS-Luftbilddienst (z. B. GIS-Portal im Intranet). Adresse und Layer werden nur
+// lokal im Browser gespeichert (nicht im Repository, nicht im Missions-Link).
+// Abfrage als WMS 1.3.0 GetMap in Web Mercator (EPSG:3857), 256×256-Kacheln.
+// ---------------------------------------------------------------------------
+
+let wms = { url: "", layer: "0", format: "image/jpeg" };
+let wmsStat = { ok: 0, fail: 0 };
+
+/** Einstellungen übernehmen: { url, layer, format } */
+export function setWms(o = {}) {
+  wms = {
+    url: (o.url || "").trim(),
+    layer: (o.layer || "").trim() || "0",
+    format: (o.format || "").trim() || "image/jpeg",
+  };
+  wmsStat = { ok: 0, fail: 0 };
+}
+export const wmsConfigured = () => /^https?:\/\//i.test(wms.url);
+export const wmsStats = () => ({ ...wmsStat });
+
+const MERC = 20037508.342789244;
+function wmsUrl(x, y, z, size = 256) {
+  const n = 2 ** z,
+    w = (2 * MERC) / n;
+  const minx = -MERC + x * w,
+    maxx = minx + w;
+  const maxy = MERC - y * w,
+    miny = maxy - w;
+  const base = wms.url.replace(/[?&]+$/, "");
+  const sep = base.includes("?") ? "&" : "?";
+  const p = new URLSearchParams({
+    service: "WMS",
+    version: "1.3.0",
+    request: "GetMap",
+    layers: wms.layer,
+    styles: "",
+    crs: "EPSG:3857",
+    bbox: [minx, miny, maxx, maxy].map((v) => v.toFixed(3)).join(","),
+    width: size,
+    height: size,
+    format: wms.format,
+  });
+  return base + sep + p.toString();
+}
+
+/** WMS-Kachel per fetch (CORS nötig; geeignet für Canvas-Export) als ImageBitmap oder null */
+export async function wmsTile(x, y, z, onErr = () => {}) {
+  if (!wmsConfigured()) return null;
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 15000);
+  try {
+    const r = await fetch(wmsUrl(x, y, z), { mode: "cors", signal: ctl.signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const type = r.headers.get("content-type") || "";
+    if (/xml|text/i.test(type)) throw new Error("Dienst meldet Fehler (Layer/Parameter prüfen)");
+    const b = await r.blob();
+    const im = b.size ? await createImageBitmap(b) : null;
+    if (!im) throw new Error("leere Antwort");
+    wmsStat.ok++;
+    return im;
+  } catch (e) {
+    wmsStat.fail++;
+    onErr(e?.name === "AbortError" ? "Zeitüberschreitung" : e?.message === "Failed to fetch" ? "keine Verbindung – Intranet/VPN? CORS?" : e?.message || String(e));
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/** Rückfall nur zum Anzeigen (Kartenauswahl): normales Bild ohne CORS */
+export function wmsImgTile(x, y, z) {
+  if (!wmsConfigured()) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const im = new Image();
+    const t = setTimeout(() => resolve(null), 15000);
+    im.onload = () => {
+      clearTimeout(t);
+      resolve(im.naturalWidth ? im : null);
+    };
+    im.onerror = () => {
+      clearTimeout(t);
+      resolve(null);
+    };
+    im.src = wmsUrl(x, y, z);
+  });
+}
+
+/** Cesium-Provider für den 3D-Globus */
+export function wmsImageryProvider() {
+  if (!wmsConfigured()) throw new Error("Keine WMS-Adresse eingetragen");
+  return new Cesium.WebMapServiceImageryProvider({
+    url: wms.url.replace(/[?&]+$/, ""),
+    layers: wms.layer,
+    tilingScheme: new Cesium.WebMercatorTilingScheme(),
+    crs: "EPSG:3857",
+    parameters: { service: "WMS", version: "1.3.0", format: wms.format, styles: "", transparent: false },
+    tileWidth: 256,
+    tileHeight: 256,
+    maximumLevel: 20,
+    credit: "Luftbild: Intranet-WMS",
   });
 }

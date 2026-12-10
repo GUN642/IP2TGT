@@ -1,9 +1,9 @@
 // Target Approach Plate: Kopfzeile, links Strecke IP -> TGT (Kurs oben), rechts LZ-Detail
 // mit LZ-Kreis, An-/Abflug und Abstandsmaßen zu Hindernissen. Zeichnung auf Canvas.
 
-import * as geo from "./geo.js?v=38";
-import { isBlankImage } from "./imagery.js?v=38";
-import { SYMBOLS } from "./symbols.js?v=38";
+import * as geo from "./geo.js?v=39";
+import { isBlankImage } from "./imagery.js?v=39";
+import { SYMBOLS } from "./symbols.js?v=39";
 
 const DEG = Math.PI / 180;
 const R_EARTH = 6371008.8;
@@ -1020,7 +1020,7 @@ async function renderPlateInner(canvas, P, onStatus, alive) {
   // Quellenangabe
   text(
     ctx,
-    `${aerial ? `Luftbild: ${{ globe: "Google (3D-Globus)" }[basemap] || "Google"}` : basemap === "topo" ? "Karte: © OpenTopoMap (CC-BY-SA), © OpenStreetMap" : "Karte: © OpenStreetMap-Mitwirkende"} · Hindernisse: © OpenStreetMap · IP2TGT – nicht für reale Einsatzplanung`,
+    `${aerial ? `Luftbild: ${P.aerialName || "Google"}${basemap === "globe" ? " (3D-Globus)" : ""}` : basemap === "topo" ? "Karte: © OpenTopoMap (CC-BY-SA), © OpenStreetMap" : "Karte: © OpenStreetMap-Mitwirkende"} · Hindernisse: © OpenStreetMap · IP2TGT – nicht für reale Einsatzplanung`,
     PLATE_W - 10,
     PLATE_H - 6,
     { size: 13, weight: 400, color: "#ffffff", align: "right", baseline: "bottom" },

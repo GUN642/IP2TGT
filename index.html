@@ -26,7 +26,7 @@
       rel="stylesheet"
     />
     <link href="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
-    <link href="css/style.css?v=38" rel="stylesheet" />
+    <link href="css/style.css?v=39" rel="stylesheet" />
     <script src="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Cesium.js"></script>
   </head>
   <body>
@@ -53,7 +53,7 @@
         </div>
         <div>
           <h1>IP <span>→</span> TGT</h1>
-          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v38</button></p>
+          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v39</button></p>
         </div>
         <button id="tutBtn" class="icon-btn" title="Tutorial / Anleitung (?)" aria-label="Tutorial öffnen">?</button>
         <button id="panelClose" class="icon-btn" title="Panel einklappen (P)">⟨</button>
@@ -311,7 +311,7 @@
           <div class="grid2">
             <label class="field">
               <span>Luftbild</span>
-              <select id="imagery" disabled title="Ausschließlich Google-Satellitenbilder">
+              <select id="imagery" title="Luftbildquelle">
                 <option value="google">Google Satellit</option>
               </select>
             </label>
@@ -335,7 +335,7 @@
               ><input id="cockpitFrame" type="checkbox" /> Cockpitrahmen (verdeckt Sicht nach vorn/unten)</label
             >
           </div>
-          <button id="keysBtn" class="link-btn">🔑 API-Schlüssel (Cesium ion / Google) …</button>
+          <button id="keysBtn" class="link-btn">🔑 API-Schlüssel & Luftbilddienst …</button>
           <button id="installBtn" class="link-btn" hidden>⤓ Als App installieren</button>
           <button id="tutBtn2" class="link-btn">📘 Tutorial / Anleitung öffnen</button>
           <button id="clBtn" class="link-btn">📋 Changelog / Neuigkeiten</button>
@@ -518,6 +518,21 @@
           Google Photorealistic 3D Tiles funktionieren entweder mit einem Google-Key oder – ohne Google-Key – über
           Cesium ion (Asset „Google Photorealistic 3D Tiles“ im ion-Konto hinzufügen).
         </p>
+        <h2>Eigener Luftbilddienst (WMS, z. B. GIS-Portal im Intranet)</h2>
+        <label class="field">
+          <span>WMS-Adresse (…/MapServer/WMSServer)</span>
+          <input id="wmsUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://…/MapServer/WMSServer" />
+        </label>
+        <label class="field">
+          <span>Layer (Name aus GetCapabilities)</span>
+          <input id="wmsLayer" type="text" autocomplete="off" spellcheck="false" placeholder="0" />
+        </label>
+        <p class="muted small">
+          Wird nur in diesem Browser gespeichert und nicht in Missions-Links weitergegeben. Abfrage als WMS 1.3.0 in
+          EPSG:3857. Funktioniert nur, wo der Dienst erreichbar ist (Intranet/VPN); für 3D-Globus und Plate-Export muss
+          der Server CORS erlauben. Ist er nicht erreichbar, wird automatisch Google verwendet. Auswahl unter
+          Einstellungen → Luftbild.
+        </p>
         <menu>
           <button value="cancel" class="btn ghost">Abbrechen</button>
           <button id="keysSave" value="save" class="btn primary">Speichern &amp; neu laden</button>
@@ -596,6 +611,6 @@
       </div>
     </dialog>
 
-    <script type="module" src="js/app.js?v=38"></script>
+    <script type="module" src="js/app.js?v=39"></script>
   </body>
 </html>
