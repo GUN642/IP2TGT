@@ -1,23 +1,23 @@
 // IP2TGT – Hauptanwendung: UI, Szenen-Setup, Kameras, Simulationsschleife.
 
-import * as geo from "./geo.js?v=39";
-import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=39";
-import { getHelicopterDef } from "./models.js?v=39";
-import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=39";
-import { VisualMode } from "./nvg.js?v=39";
-import { Hud } from "./hud.js?v=39";
-import { mountCockpit, moveCockpit } from "./cockpit.js?v=39";
-import { createCapture } from "./capture.js?v=39";
-import { initTutorial } from "./tutorial.js?v=39";
-import { initChangelog, APP_VERSION } from "./changelog.js?v=39";
-import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=39";
-import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=39";
-import { loadObstacles, obstacleQuery } from "./obstacles.js?v=39";
-import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=39";
-import { renderPlate } from "./plate.js?v=39";
-import { googleTile, googleImageryProvider, setImageryKeys, setWms, wmsTile, wmsImageryProvider, wmsConfigured } from "./imagery.js?v=39";
-import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=39";
-import { SkyFx } from "./skyfx.js?v=39";
+import * as geo from "./geo.js?v=40";
+import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=40";
+import { getHelicopterDef } from "./models.js?v=40";
+import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=40";
+import { VisualMode } from "./nvg.js?v=40";
+import { Hud } from "./hud.js?v=40";
+import { mountCockpit, moveCockpit } from "./cockpit.js?v=40";
+import { createCapture } from "./capture.js?v=40";
+import { initTutorial } from "./tutorial.js?v=40";
+import { initChangelog, APP_VERSION } from "./changelog.js?v=40";
+import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=40";
+import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=40";
+import { loadObstacles, obstacleQuery } from "./obstacles.js?v=40";
+import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=40";
+import { renderPlate } from "./plate.js?v=40";
+import { googleTile, googleImageryProvider, setImageryKeys, setWms, wmsTile, wmsImageryProvider, wmsConfigured, wmsProbe, DEFAULT_WMS } from "./imagery.js?v=40";
+import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=40";
+import { SkyFx } from "./skyfx.js?v=40";
 
 const Cesium = window.Cesium;
 const { NM, FT, KT } = geo;
@@ -69,7 +69,7 @@ const DEFAULTS = {
   obstacles: true,
   heli: "CH53",
   source: "ion",
-  imagery: "google",
+  imagery: "auto",
   quality: isMobile ? "low" : "normal",
   buildings: true,
   shadows: true,
@@ -131,8 +131,22 @@ const keys = { ion: userIonToken || DEFAULT_ION_TOKEN, google: store.get("google
 setImageryKeys(keys);
 // Eigener WMS-Luftbilddienst (Intranet): nur lokal gespeichert, nie im Missions-Link
 setWms(store.get("wms", {}));
-/** gewählte Luftbildquelle: "wms" nur, wenn eine Adresse eingetragen ist */
-const imageryMode = () => (cfg.imagery === "wms" && wmsConfigured() ? "wms" : "google");
+// v40: Intranet-WMS fest voreingestellt -> bisherige Einstellung „google“ einmalig auf „auto“
+if (!cfg.imageryV) {
+  cfg.imagery = "auto";
+  cfg.imageryV = 1;
+}
+/** gewählte Luftbildquelle: "auto" (Intranet-WMS, wenn erreichbar, sonst Google), "wms" oder "google" */
+const imageryMode = () => (["auto", "wms", "google"].includes(cfg.imagery) ? cfg.imagery : "auto");
+/** tatsächlich zu verwendende Quelle ("wms" | "google"), bei „auto“ nach Erreichbarkeitsprüfung */
+let autoSrc = ""; // Ergebnis der Erreichbarkeitsprüfung bei „auto“
+async function imagerySource() {
+  const m = imageryMode();
+  if (m === "google" || !wmsConfigured()) return { src: "google" };
+  const p = await wmsProbe();
+  autoSrc = p.ok ? "wms" : "google";
+  return p.ok ? { src: "wms" } : { src: "google", why: p.why || "keine Kachel", explicit: m === "wms" };
+}
 
 // Mission aus URL-Hash (teilbarer Link)
 (function readHash() {
@@ -311,12 +325,13 @@ async function addImagery() {
   const seq = ++imagerySeq;
   let wmsMsg = "";
   viewer.imageryLayers.removeAll();
-  if (imageryMode() === "wms") {
-    let why = "";
+  if (imageryMode() !== "google") {
     // Probe: eine Übersichtskachel über Deutschland (prüft Erreichbarkeit und CORS)
-    const probe = await wmsTile(33, 21, 6, (m) => (why = m));
+    const r = await imagerySource();
+    let why = r.why || "";
     if (seq !== imagerySeq) return;
-    if (probe) {
+    syncImageryUi();
+    if (r.src === "wms") {
       try {
         const prov = wmsImageryProvider();
         let errs = 0;
@@ -329,8 +344,9 @@ async function addImagery() {
         why = e?.message || String(e);
       }
     }
-    wmsMsg = `Intranet-WMS nicht erreichbar (${why || "keine Kachel"})`;
-    console.warn(wmsMsg);
+    // bei „auto“ (z. B. außerhalb des Intranets) still auf Google wechseln, nur bei expliziter Wahl melden
+    if (imageryMode() === "wms") wmsMsg = `Intranet-WMS nicht erreichbar (${why || "keine Kachel"})`;
+    console.warn(`Intranet-WMS nicht erreichbar (${why || "keine Kachel"}) – Google-Luftbild`);
   }
   try {
     const prov = await googleImageryProvider();
@@ -1795,7 +1811,7 @@ async function makePlate() {
     const note = (d, msg) => {
       if (d.errors.length < 3 && !d.errors.includes(msg)) d.errors.push(msg);
     };
-    const useWms = imageryMode() === "wms";
+    const useWms = (await imagerySource()).src === "wms";
     P.aerialName = useWms ? "Intranet-WMS" : "Google";
     P.tileSource = async (x, y, z, d) => {
       const g = useWms
@@ -2957,7 +2973,7 @@ async function pickOnMap(which, gps = false, idx = cfg.own) {
     .map((l) => ({ lat: l.tgt.lat, lon: l.tgt.lon, label: `${l.i + 1} ${l.name}`, color: l.color }));
   let res;
   try {
-    res = await openMapPicker({ tgt, ip, active: which, deriveIp, gps, others, tgtLabel: `LZ ${idx + 1}`, imagery: imageryMode() });
+    res = await openMapPicker({ tgt, ip, active: which, deriveIp, gps, others, tgtLabel: `LZ ${idx + 1}`, imagery: (await imagerySource()).src });
   } catch (e) {
     toast(e.message, true);
     return;
@@ -3390,14 +3406,16 @@ $("plateBtn").addEventListener("click", makePlate);
 // Luftbildquelle (Globus, Kartenauswahl, Plate): Google oder eigener WMS (Intranet)
 function syncImageryUi() {
   const sel = $("imagery");
-  const ok = wmsConfigured();
   sel.disabled = false;
   sel.innerHTML =
-    `<option value="google">Google Satellit</option>` +
-    `<option value="wms"${ok ? "" : " disabled"}>Intranet-WMS${ok ? "" : " (unter 🔑 eintragen)"}</option>`;
+    `<option value="auto">Automatisch (Intranet-WMS, sonst Google)</option>` +
+    `<option value="wms">Intranet-WMS (GIS-Portal)</option>` +
+    `<option value="google">Google Satellit</option>`;
   sel.value = imageryMode();
-  sel.title = ok ? "Luftbildquelle für 3D-Globus, Kartenauswahl und Approach Plate" : "Eigenen WMS-Dienst unter „🔑 API-Schlüssel & Luftbilddienst“ eintragen";
-  const name = imageryMode() === "wms" ? "Intranet-WMS" : "Google";
+  sel.title = "Luftbildquelle für 3D-Globus, Kartenauswahl und Approach Plate";
+  const m = imageryMode();
+  const name =
+    m === "google" ? "Google" : m === "wms" ? "Intranet-WMS" : autoSrc === "wms" ? "Intranet-WMS" : autoSrc ? "Google" : "(Intranet-WMS/Google)";
   for (const id of ["plMap", "plMapDlg"]) {
     const o = $(id).querySelector('option[value="aerial"]');
     if (o) o.textContent = `Luftbild ${name}`;
@@ -3543,7 +3561,7 @@ $("platePptx").addEventListener("click", async () => {
   const b = $("platePptx");
   b.disabled = true;
   try {
-    const { exportPlatePptx } = await import("./pptx.js?v=39");
+    const { exportPlatePptx } = await import("./pptx.js?v=40");
     await exportPlatePptx(lastVector, plateName);
   } catch (e) {
     console.error(e);
@@ -3621,6 +3639,8 @@ $("keysBtn").addEventListener("click", () => {
   const w = store.get("wms", {});
   $("wmsUrl").value = w.url || "";
   $("wmsLayer").value = w.layer || "";
+  $("wmsUrl").placeholder = DEFAULT_WMS.url;
+  $("wmsLayer").placeholder = DEFAULT_WMS.layer;
   $("keysDlg").showModal();
 });
 $("keysSave").addEventListener("click", () => {
@@ -3629,9 +3649,8 @@ $("keysSave").addEventListener("click", () => {
   const wUrl = $("wmsUrl").value.trim();
   const wPrev = store.get("wms", {}).url || "";
   store.set("wms", { url: wUrl, layer: $("wmsLayer").value.trim() || "0" });
-  // neu eingetragener WMS wird gleich als Luftbildquelle gewählt
+  // neu eingetragener WMS wird gleich als Luftbildquelle gewählt (leer = voreingestellter Dienst)
   if (wUrl && wUrl !== wPrev) cfg.imagery = "wms";
-  if (!wUrl && cfg.imagery === "wms") cfg.imagery = "google";
   saveCfg();
   setTimeout(() => location.reload(), 50);
 });

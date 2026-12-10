@@ -177,17 +177,35 @@ export function esriImgTile(x, y, z) {
 // Abfrage als WMS 1.3.0 GetMap in Web Mercator (EPSG:3857), 256×256-Kacheln.
 // ---------------------------------------------------------------------------
 
-let wms = { url: "", layer: "0", format: "image/jpeg" };
+// Voreingestellter Dienst: Luftbilder Deutschland aus dem GIS-Portal (nur im Intranet erreichbar)
+export const DEFAULT_WMS = {
+  url: "https://gisportal.geoinfo.svc/basemaps/services/Deutschland/DEU_Luftbilddaten/MapServer/WMSServer",
+  layer: "0",
+};
+let wms = { ...DEFAULT_WMS, format: "image/jpeg" };
 let wmsStat = { ok: 0, fail: 0 };
+let wmsProbeP = null;
 
-/** Einstellungen übernehmen: { url, layer, format } */
+/** Einstellungen übernehmen: { url, layer, format } (leer = voreingestellter Dienst) */
 export function setWms(o = {}) {
+  const url = (o.url || "").trim();
   wms = {
-    url: (o.url || "").trim(),
-    layer: (o.layer || "").trim() || "0",
+    url: url || DEFAULT_WMS.url,
+    layer: (o.layer || "").trim() || (url ? "0" : DEFAULT_WMS.layer),
     format: (o.format || "").trim() || "image/jpeg",
   };
   wmsStat = { ok: 0, fail: 0 };
+  wmsProbeP = null;
+}
+
+/** Erreichbarkeit (inkl. CORS) einmalig prüfen: Übersichtskachel über Deutschland.
+ *  Liefert { ok, why }; das Ergebnis wird zwischengespeichert. */
+export function wmsProbe() {
+  if (!wmsProbeP) {
+    let why = "";
+    wmsProbeP = wmsTile(33, 21, 6, (m) => (why = m)).then((im) => ({ ok: !!im, why }));
+  }
+  return wmsProbeP;
 }
 export const wmsConfigured = () => /^https?:\/\//i.test(wms.url);
 export const wmsStats = () => ({ ...wmsStat });

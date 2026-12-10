@@ -2,7 +2,7 @@
 // Kopfzeile als Tabelle, Kartenausschnitte als Bilder, alle Linien, Kreise, Beschriftungen und
 // Hubschraubersymbole als einzelne, verschieb- und änderbare Objekte.
 
-import { PLATE_W, PLATE_H } from "./plate.js?v=39";
+import { PLATE_W, PLATE_H } from "./plate.js?v=40";
 
 const LIB = "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js";
 let libP = null;

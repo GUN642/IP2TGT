@@ -3,6 +3,15 @@
 
 export const CHANGELOG = [
   {
+    version: 40,
+    date: "2026-12-10",
+    title: "GIS-Portal-Luftbilder voreingestellt",
+    items: [
+      "Luftbilder aus dem <b>GIS-Portal</b> sind jetzt fest voreingestellt – nichts mehr eintragen. Luftbild „Automatisch“ (neuer Standard): im Intranet kommen die Luftbilder für 3D-Globus, Kartenauswahl und Approach Plate vom GIS-Portal, außerhalb still von Google.",
+      "Unter Einstellungen → Luftbild lässt sich die Quelle auch fest auf „Intranet-WMS“ oder „Google Satellit“ stellen.",
+    ],
+  },
+  {
     version: 39,
     date: "2026-12-10",
     title: "Luftbilder aus eigenem WMS (Intranet)",

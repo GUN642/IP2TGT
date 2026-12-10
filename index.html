@@ -26,7 +26,7 @@
       rel="stylesheet"
     />
     <link href="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
-    <link href="css/style.css?v=39" rel="stylesheet" />
+    <link href="css/style.css?v=40" rel="stylesheet" />
     <script src="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Cesium.js"></script>
   </head>
   <body>
@@ -53,7 +53,7 @@
         </div>
         <div>
           <h1>IP <span>→</span> TGT</h1>
-          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v39</button></p>
+          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v40</button></p>
         </div>
         <button id="tutBtn" class="icon-btn" title="Tutorial / Anleitung (?)" aria-label="Tutorial öffnen">?</button>
         <button id="panelClose" class="icon-btn" title="Panel einklappen (P)">⟨</button>
@@ -520,7 +520,7 @@
         </p>
         <h2>Eigener Luftbilddienst (WMS, z. B. GIS-Portal im Intranet)</h2>
         <label class="field">
-          <span>WMS-Adresse (…/MapServer/WMSServer)</span>
+          <span>WMS-Adresse (…/MapServer/WMSServer) – leer = GIS-Portal (voreingestellt)</span>
           <input id="wmsUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://…/MapServer/WMSServer" />
         </label>
         <label class="field">
@@ -528,10 +528,10 @@
           <input id="wmsLayer" type="text" autocomplete="off" spellcheck="false" placeholder="0" />
         </label>
         <p class="muted small">
-          Wird nur in diesem Browser gespeichert und nicht in Missions-Links weitergegeben. Abfrage als WMS 1.3.0 in
-          EPSG:3857. Funktioniert nur, wo der Dienst erreichbar ist (Intranet/VPN); für 3D-Globus und Plate-Export muss
-          der Server CORS erlauben. Ist er nicht erreichbar, wird automatisch Google verwendet. Auswahl unter
-          Einstellungen → Luftbild.
+          Voreingestellt sind die Luftbilder Deutschland aus dem GIS-Portal; hier nur bei Bedarf einen anderen Dienst
+          eintragen (wird nur in diesem Browser gespeichert). Abfrage als WMS 1.3.0 in EPSG:3857. Funktioniert nur, wo
+          der Dienst erreichbar ist (Intranet/VPN); für 3D-Globus und Plate-Export muss der Server CORS erlauben. Mit
+          Luftbild „Automatisch“ wird außerhalb des Intranets still Google verwendet.
         </p>
         <menu>
           <button value="cancel" class="btn ghost">Abbrechen</button>
@@ -611,6 +611,6 @@
       </div>
     </dialog>
 
-    <script type="module" src="js/app.js?v=39"></script>
+    <script type="module" src="js/app.js?v=40"></script>
   </body>
 </html>
