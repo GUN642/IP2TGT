@@ -1,23 +1,24 @@
 // IP2TGT – Hauptanwendung: UI, Szenen-Setup, Kameras, Simulationsschleife.
 
-import * as geo from "./geo.js?v=42";
-import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=42";
-import { getHelicopterDef } from "./models.js?v=42";
-import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=42";
-import { VisualMode } from "./nvg.js?v=42";
-import { Hud } from "./hud.js?v=42";
-import { mountCockpit, moveCockpit } from "./cockpit.js?v=42";
-import { createCapture } from "./capture.js?v=42";
-import { initTutorial } from "./tutorial.js?v=42";
-import { initChangelog, APP_VERSION } from "./changelog.js?v=42";
-import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=42";
-import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=42";
-import { loadObstacles, obstacleQuery } from "./obstacles.js?v=42";
-import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=42";
-import { renderPlate } from "./plate.js?v=42";
-import { googleTile, googleImageryProvider, setImageryKeys, setWms, wmsTile, wmsImageryProvider, wmsConfigured, wmsProbe, DEFAULT_WMS } from "./imagery.js?v=42";
-import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=42";
-import { SkyFx } from "./skyfx.js?v=42";
+import * as geo from "./geo.js?v=43";
+import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=43";
+import { getHelicopterDef } from "./models.js?v=43";
+import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=43";
+import { VisualMode } from "./nvg.js?v=43";
+import { Hud } from "./hud.js?v=43";
+import { mountCockpit, moveCockpit } from "./cockpit.js?v=43";
+import { createCapture } from "./capture.js?v=43";
+import { ProfileView, PROFILE_LEGEND } from "./profileview.js?v=43";
+import { initTutorial } from "./tutorial.js?v=43";
+import { initChangelog, APP_VERSION } from "./changelog.js?v=43";
+import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=43";
+import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=43";
+import { loadObstacles, obstacleQuery } from "./obstacles.js?v=43";
+import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=43";
+import { renderPlate } from "./plate.js?v=43";
+import { googleTile, googleImageryProvider, setImageryKeys, setWms, wmsTile, wmsImageryProvider, wmsConfigured, wmsProbe, DEFAULT_WMS } from "./imagery.js?v=43";
+import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=43";
+import { SkyFx } from "./skyfx.js?v=43";
 
 const Cesium = window.Cesium;
 const { NM, FT, KT } = geo;
@@ -74,6 +75,7 @@ const DEFAULTS = {
   buildings: true,
   shadows: true,
   routeShow: true,
+  profileShow: true,
   plLz: "LZ",
   plCallsign: "",
   plSequence: "",
@@ -1498,20 +1500,23 @@ async function sampleGroundForMission(m, pts, onStatus) {
       osmErrors.push("Gebäude");
     }
   }
+  // Für die Seitenansicht: Gebäude (bzw. 3D-Oberfläche) getrennt von Bäumen, Masten, Leitungen
+  const kinds = { bld: Float64Array.from(obstacles), tree: null, mast: null, wire: null };
   // Leitungen, Masten, Windräder und Bäume (OSM) – in allen Datenquellen
   if (cfg.obstShow || wantTrees) {
     try {
       await loadMissionObstacles(m, N, wantTrees, onStatus);
-      if (cfg.obstacles && data.obst) {
-        const oh = data.obst.profile(pts);
-        obstacles = obstacles.map((x, i) => Math.max(x, oh[i]));
+      const typed = data.obst?.profileTyped?.(pts);
+      if (typed) Object.assign(kinds, typed);
+      if (cfg.obstacles && typed) {
+        obstacles = obstacles.map((x, i) => Math.max(x, typed.tree[i], typed.mast[i], typed.wire[i]));
       }
     } catch (e) {
       console.warn("Hindernisse", e);
       osmErrors.push("Hindernisse/Bäume");
     }
   }
-  return { ground, obstacles, N };
+  return { ground, obstacles, N, kinds };
 }
 
 let obstKey = null;
@@ -1895,12 +1900,17 @@ async function startMission() {
     }
     const all = segs.flat();
     osmErrors = [];
-    const { ground, obstacles, N } = await sampleGroundForMission(m, all, (t) => loading(null, t));
+    const { ground, obstacles, N, kinds } = await sampleGroundForMission(m, all, (t) => loading(null, t));
     sim.geoidN = N;
     loading(null, "Flugbahnen werden berechnet …");
     let off = 0;
     const take = (len) => {
-      const r = { g: ground.slice(off, off + len), o: obstacles.slice(off, off + len) };
+      const sl = (a) => (a ? Array.from(a.slice(off, off + len)) : null);
+      const r = {
+        g: ground.slice(off, off + len),
+        o: obstacles.slice(off, off + len),
+        k: { bld: sl(kinds.bld), tree: sl(kinds.tree), mast: sl(kinds.mast), wire: sl(kinds.wire) },
+      };
       off += len;
       return r;
     };
@@ -1955,6 +1965,14 @@ async function startMission() {
         obj,
         traj,
         osArrow: makeOvershootArrow(leg, Dp.g, gTGT, ds),
+        // Seitenansicht: Strecke s (m ab Start), Gelände und Hindernisoberkanten je Art
+        prof: {
+          s: [...leg.path.pts.map((p) => p.s), ...leg.dep.pts.slice(1).map((p) => leg.path.length + p.s)],
+          g: [...A.g, ...Dp.g],
+          k: Object.fromEntries(
+            Object.keys(A.k).map((key) => [key, A.k[key] && Dp.k[key] ? [...A.k[key], ...Dp.k[key]] : null]),
+          ),
+        },
         own: leg.i === m.ownIdx,
         gTGT,
         gTGT0: gTGT,
@@ -2102,6 +2120,7 @@ function setFocus(ac, ui = true) {
   sim.tgtCarto = ac.tgtCarto;
   sim.lastSt = ac.lastSt;
   sim.prevAlt = null;
+  setProfileAc(ac);
   sim.orbit.range = chaseRange();
   ac.endHandled = sim.t > ac.tEnd;
   if (!ui) return;
@@ -2762,6 +2781,74 @@ function updateTelemetry(st) {
 }
 
 // ---------------------------------------------------------------------------
+// Höhenprofil als Seitenansicht (Gelände, Hindernisse, Flugweg, Position)
+// ---------------------------------------------------------------------------
+const profView = new ProfileView($("profileCanvas"));
+$("pfLegend").innerHTML =
+  PROFILE_LEGEND.map(([c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join("") +
+  `<span><i style="background:#42e3a0"></i>Flugweg</span>`;
+function setProfileAc(ac) {
+  if (!ac?.prof) return;
+  profView.setData(ac, { unit: UNIT(), N: sim.geoidN || 0, sIP: ac.leg.leadIn, D: ac.leg.path.length });
+  updateProfileVis();
+}
+function updateProfileVis() {
+  const on = !!cfg.profileShow && !!sim.focusAc?.prof;
+  $("profileBox").hidden = !on;
+  $("profBtn").classList.toggle("on", !!cfg.profileShow);
+  if (on) drawProfile();
+}
+function toggleProfile() {
+  cfg.profileShow = !cfg.profileShow;
+  saveCfg();
+  updateProfileVis();
+}
+/** Abstand über Gelände bzw. höchstem Hindernis an der aktuellen Position */
+function profileClearance(ac, st) {
+  const P = ac.prof;
+  const n = P.s.length;
+  // nächster Profilpunkt (s steigt monoton, Abtastung gleichmäßig)
+  const ds = n > 1 ? P.s[1] - P.s[0] : 1;
+  let i = Math.min(n - 1, Math.max(0, Math.round(st.s / ds)));
+  while (i > 0 && P.s[i] - st.s > ds / 2) i--;
+  while (i < n - 1 && st.s - P.s[i] > ds / 2) i++;
+  let top = P.g[i],
+    kind = "Gelände";
+  for (const [k, lbl] of [
+    ["bld", "Gebäude"],
+    ["tree", "Bäume"],
+    ["mast", "Mast"],
+    ["wire", "Leitung"],
+  ]) {
+    const v = P.k[k]?.[i];
+    if (v != null && isFinite(v) && v > top) {
+      top = v;
+      kind = lbl;
+    }
+  }
+  return { clr: st.alt - top, kind };
+}
+function drawProfile() {
+  const ac = sim.focusAc;
+  if (!ac?.prof || $("profileBox").hidden) return;
+  const st = ac.lastSt;
+  profView.draw(st);
+  if (!st) return;
+  const { clr, kind } = profileClearance(ac, st);
+  const cs = escapeHtml(ac.leg.cs || ac.leg.name);
+  const onGround = st.onGround || st.agl < 1;
+  $("pfInfo").innerHTML = onGround
+    ? `${cs} · am Boden`
+    : `${cs} · ${Math.round((st.alt - (sim.geoidN || 0)) / FT)} ft MSL · ${kind === "Gelände" ? "über Grund" : "über " + kind} <span class="${clr < 10 * FT + 1 && kind !== "Gelände" ? "warn" : ""}">${Math.round(clr / FT)} ft</span>`;
+}
+scene.postRender.addEventListener(() => {
+  if (sim.traj && cfg.profileShow && sim.frame % 3 === 0) drawProfile();
+});
+window.addEventListener("resize", () => cfg.profileShow && drawProfile());
+$("profBtn").addEventListener("click", toggleProfile);
+$("pfClose").addEventListener("click", toggleProfile);
+
+// ---------------------------------------------------------------------------
 // Screenshot & Video (nach dem HUD-Listener registriert, damit das HUD mit drauf ist)
 // ---------------------------------------------------------------------------
 
@@ -2907,6 +2994,7 @@ window.addEventListener("keydown", (e) => {
   else if (k === "?") tutorial.open();
   else if (k === "s" || k === "S") takeScreenshot();
   else if (k === "v" || k === "V") toggleRecording();
+  else if ((k === "g" || k === "G") && sim.traj) toggleProfile();
   else if (k === "l" || k === "L") {
     cfg.labels = !cfg.labels;
     $("labelsShow").checked = cfg.labels;
@@ -3020,6 +3108,7 @@ function exitSim() {
   osSource.entities.removeAll();
   sim.fleet = [];
   $("traffic").hidden = true;
+  $("profileBox").hidden = true;
   document.body.classList.remove("sim", "tube", "view-cockpit", "view-chase", "view-lz");
   $("controls").hidden = true;
   $("telemetry").hidden = true;
@@ -3565,7 +3654,7 @@ $("platePptx").addEventListener("click", async () => {
   const b = $("platePptx");
   b.disabled = true;
   try {
-    const { exportPlatePptx } = await import("./pptx.js?v=42");
+    const { exportPlatePptx } = await import("./pptx.js?v=43");
     await exportPlatePptx(lastVector, plateName);
   } catch (e) {
     console.error(e);

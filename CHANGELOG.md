@@ -2,6 +2,10 @@
 
 Alle Änderungen an IP2TGT. Die App zeigt nach einem Update einmalig die Neuerungen an; der vollständige Changelog ist in der App über die Versionsnummer oben im Planungspanel oder „📋 Changelog“ erreichbar.
 
+## v43 – Höhenprofil als Seitenansicht (2026-12-15)
+
+- Neu: Höhenprofil als Seitenansicht (⛰ Profil in der Steuerleiste, Taste G). Es zeigt Gelände, Hindernisse nach Art (Gebäude, Bäume/Wald, Masten/Türme, Leitungen), die geplante Flughöhe, IP, LZ und die aktuelle Position, dazu Höhe und Abstand über Grund bzw. Hindernis.
+
 ## v42 – Video-Aufnahme wieder in Echtzeit (2026-12-15)
 
 - Video-Aufnahme wieder wie vor v41: Aufnahme in Echtzeit, ohne langes Rendern und Puffern.

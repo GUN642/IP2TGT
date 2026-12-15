@@ -76,7 +76,7 @@ const STEPS = [
       <ul>
         <li>Pause/Weiter, Neustart, Zeitraffer 0,25×–16×</li>
         <li>Zeitleiste zum Spulen, mit Marken für IP, Verzögerung (DEC) und Hover (HOV)</li>
-        <li>Ansicht <b>Cockpit · Außen · LZ · Frei</b>, <b>Tag/NVG</b>, HUD, NVG-Röhre 40°</li>
+        <li>Ansicht <b>Cockpit · Außen · LZ · Frei</b>, <b>Tag/NVG</b>, HUD, NVG-Röhre 40°, <b>⛰ Profil</b> = Höhenprofil als Seitenansicht mit Hindernissen (G)</li>
         <li><b>Kamera</b> = Screenshot, <b>REC</b> = Video des ganzen Anflugs, Vollbild</li>
       </ul>
       <p>Im Cockpit schaust du dich mit Maus bzw. Finger um; Doppelklick setzt den Blick zurück.</p>`,
@@ -124,7 +124,7 @@ const STEPS = [
         <li>Der Cockpitrahmen ist ausgeblendet (freie Sicht); unter <i>Daten &amp; Darstellung</i> wieder einschaltbar.</li>
       </ul>
       <p class="keys">Tasten: <span class="key">Leertaste</span> Start/Pause · <span class="key">1</span>–<span class="key">4</span> Ansichten ·
-      <span class="key">N</span> NVG · <span class="key">H</span> HUD · <span class="key">T</span> 40° · <span class="key">+</span>/<span class="key">−</span> Zeitraffer ·
+      <span class="key">N</span> NVG · <span class="key">H</span> HUD · <span class="key">T</span> 40° · <span class="key">G</span> Profil · <span class="key">+</span>/<span class="key">−</span> Zeitraffer ·
       <span class="key">L</span> Callsigns · <span class="key">P</span> Panel · <span class="key">F</span> Vollbild · <span class="key">?</span> Tutorial</p>
       <p class="muted small">Trainings- und Visualisierungswerkzeug – nicht für die reale Einsatz- oder Flugplanung.</p>`,
   },

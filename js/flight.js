@@ -2,7 +2,7 @@
 // Erzeugt eine vorab berechnete Trajektorie (zeitlich abgetastet), damit
 // Pause/Spulen jederzeit deterministisch funktioniert.
 
-import { direct } from "./geo.js?v=42";
+import { direct } from "./geo.js?v=43";
 
 export const PHASES = {
   LEADIN: "ANFLUG IP",

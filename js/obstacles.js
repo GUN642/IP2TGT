@@ -3,8 +3,8 @@
 // Windkraftanlagen, Wald/Gehölz sowie Einzelbäume und Baumreihen.
 // Höhen: OSM-Tag "height" wo erfasst, sonst typische Werte (als "geschätzt" markiert).
 
-import { overpassQuery, parseNum } from "./buildings.js?v=42";
-import { treeChunkGlb } from "./models.js?v=42";
+import { overpassQuery, parseNum } from "./buildings.js?v=43";
+import { treeChunkGlb } from "./models.js?v=43";
 
 const Cesium = window.Cesium;
 const DEG = Math.PI / 180;
@@ -343,6 +343,7 @@ export async function loadObstacles(scene, m, o) {
     groups: { obstacles: [], trees: [] },
     hazards: [],
     profile: () => null,
+    profileTyped: () => null,
     counts: { trees: 0, obstacles: 0, spans: 0 },
   };
   const add = (group, prim) => {
@@ -718,22 +719,26 @@ export async function loadObstacles(scene, m, o) {
       v1: Math.max(av, bv) + 30,
     };
   });
-  result.profile = (pathPts) =>
-    pathPts.map((p) => {
+  // Höchste Hindernisoberkante je Punkt, getrennt nach Art (Bäume, Masten/Türme/Windräder, Leitungen)
+  result.profileTyped = (pathPts) => {
+    const n = pathPts.length;
+    const tree = new Float64Array(n).fill(-Infinity),
+      mast = new Float64Array(n).fill(-Infinity),
+      wire = new Float64Array(n).fill(-Infinity);
+    pathPts.forEach((p, i) => {
       const [u, v] = f.toUV(p.lat, p.lon);
-      let h = -Infinity;
       const cu = Math.floor(u / 10),
         cv = Math.floor(v / 10);
       for (let a = -1; a <= 1; a++)
         for (let b = -1; b <= 1; b++) {
           const cell = grid.get(`${cu + a}:${cv + b}`);
           if (!cell) continue;
-          for (const [tu, tv, top, r] of cell) if (Math.hypot(tu - u, tv - v) <= r + 4) h = Math.max(h, top);
+          for (const [tu, tv, top, r] of cell) if (Math.hypot(tu - u, tv - v) <= r + 4) tree[i] = Math.max(tree[i], top);
         }
-      for (const t of towerList) if (Math.hypot(t.uv[0] - u, t.uv[1] - v) < 18) h = Math.max(h, t.top);
+      for (const t of towerList) if (Math.hypot(t.uv[0] - u, t.uv[1] - v) < 18) mast[i] = Math.max(mast[i], t.top);
       for (const q of pts) {
         const r = (q.spec.rotorR || 0) + 15;
-        if (Math.hypot(q.uv[0] - u, q.uv[1] - v) < r) h = Math.max(h, q.top);
+        if (Math.hypot(q.uv[0] - u, q.uv[1] - v) < r) mast[i] = Math.max(mast[i], q.top);
       }
       for (const sw of spanWires) {
         if (u < sw.u0 || u > sw.u1 || v < sw.v0 || v > sw.v1) continue;
@@ -741,10 +746,15 @@ export async function loadObstacles(scene, m, o) {
           dv = sw.bv - sw.av;
         const t = Math.min(1, Math.max(0, ((u - sw.au) * du + (v - sw.av) * dv) / (du * du + dv * dv || 1)));
         if (Math.hypot(sw.au + du * t - u, sw.av + dv * t - v) < 30)
-          h = Math.max(h, sw.ha + (sw.hb - sw.ha) * t - 4 * sw.sag * t * (1 - t) + 3);
+          wire[i] = Math.max(wire[i], sw.ha + (sw.hb - sw.ha) * t - 4 * sw.sag * t * (1 - t) + 3);
       }
-      return h;
     });
+    return { tree, mast, wire };
+  };
+  result.profile = (pathPts) => {
+    const { tree, mast, wire } = result.profileTyped(pathPts);
+    return Array.from(tree, (x, i) => Math.max(x, mast[i], wire[i]));
+  };
 
   result.setShow = (group, show) => result.groups[group].forEach((p) => (p.show = show));
   result.destroy = () => {

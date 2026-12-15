@@ -26,7 +26,7 @@
       rel="stylesheet"
     />
     <link href="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
-    <link href="css/style.css?v=42" rel="stylesheet" />
+    <link href="css/style.css?v=43" rel="stylesheet" />
     <script src="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Cesium.js"></script>
   </head>
   <body>
@@ -53,7 +53,7 @@
         </div>
         <div>
           <h1>IP <span>→</span> TGT</h1>
-          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v42</button></p>
+          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v43</button></p>
         </div>
         <button id="tutBtn" class="icon-btn" title="Tutorial / Anleitung (?)" aria-label="Tutorial öffnen">?</button>
         <button id="panelClose" class="icon-btn" title="Panel einklappen (P)">⟨</button>
@@ -402,6 +402,16 @@
       <div id="trafficList"></div>
     </div>
 
+    <!-- ===================== Höhenprofil (Seitenansicht) ===================== -->
+    <div id="profileBox" class="glass" hidden>
+      <div class="pf-head">
+        <b>HÖHENPROFIL</b><span id="pfInfo"></span><span class="spacer"></span>
+        <button id="pfClose" class="icon-btn sm" title="Höhenprofil ausblenden (G)" aria-label="Höhenprofil ausblenden">✕</button>
+      </div>
+      <canvas id="profileCanvas"></canvas>
+      <div class="pf-legend" id="pfLegend"></div>
+    </div>
+
     <!-- ===================== Steuerleiste ===================== -->
     <div id="controls" class="glass" hidden>
       <div class="ctl-group">
@@ -435,6 +445,7 @@
         </div>
         <button id="hudBtn" class="icon-btn on" title="HUD ein/aus (H)">HUD</button>
         <button id="tubeBtn" class="icon-btn" title="NVG-Sichtfeld 40° (T)">40°</button>
+        <button id="profBtn" class="icon-btn" title="Höhenprofil des Anflugs als Seitenansicht (G)">⛰ Profil</button>
         <button id="shotBtn" class="icon-btn" title="Screenshot (S)" aria-label="Screenshot">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
         </button>
@@ -615,6 +626,6 @@
       </div>
     </dialog>
 
-    <script type="module" src="js/app.js?v=42"></script>
+    <script type="module" src="js/app.js?v=43"></script>
   </body>
 </html>

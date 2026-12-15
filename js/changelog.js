@@ -3,6 +3,14 @@
 
 export const CHANGELOG = [
   {
+    version: 43,
+    date: "2026-12-15",
+    title: "Höhenprofil als Seitenansicht",
+    items: [
+      "Neu: <b>Höhenprofil als Seitenansicht</b> (⛰ Profil in der Steuerleiste, Taste G). Es zeigt Gelände, Hindernisse nach Art (Gebäude, Bäume/Wald, Masten/Türme, Leitungen), die geplante Flughöhe, IP, LZ und die aktuelle Position, dazu Höhe und Abstand über Grund bzw. Hindernis.",
+    ],
+  },
+  {
     version: 42,
     date: "2026-12-15",
     title: "Video-Aufnahme wieder in Echtzeit",
