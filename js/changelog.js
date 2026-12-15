@@ -3,6 +3,15 @@
 
 export const CHANGELOG = [
   {
+    version: 41,
+    date: "2026-12-15",
+    title: "Hochauflösendes, flüssiges Video; Google-Luftbild wählbar",
+    items: [
+      "<b>Video-Aufnahme</b> neu: Der Anflug wird Bild für Bild gerendert – bis 2560 px Breite, gleichmäßig 30 fps, kein Ruckeln mehr. Vor jedem Bild wird auf die Luftbild- und 3D-Kacheln gewartet, mit höherer Kachelauflösung als am Bildschirm. Fortschritt mit Restzeit; Abbrechen mit dem Knopf, V oder Esc.",
+      "Google-Satellitenbilder sind weiterhin wählbar: unter Einstellungen → Luftbild (Automatisch / Intranet-WMS / Google), in der Kartenauswahl über das Layer-Menü (die Wahl bleibt gespeichert) und für die Approach Plate als eigener Hintergrund „Luftbild Google“ neben „Luftbild Intranet-WMS“.",
+    ],
+  },
+  {
     version: 40,
     date: "2026-12-10",
     title: "GIS-Portal-Luftbilder voreingestellt",

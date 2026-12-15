@@ -1,6 +1,6 @@
 // HUD-Symbologie (an ANVIS/HUD- bzw. DNVS-Darstellungen angelehnt) auf einem 2D-Canvas.
 
-import { fmtCourse, fmtTime, norm180, NM, FT, KT } from "./geo.js?v=40";
+import { fmtCourse, fmtTime, norm180, NM, FT, KT } from "./geo.js?v=41";
 
 export class Hud {
   constructor(canvas) {
@@ -10,7 +10,8 @@ export class Hud {
   }
 
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // dprOverride: Videoaufnahme in hoher Auflösung (HUD scharf in Zielauflösung zeichnen)
+    const dpr = this.dprOverride || Math.min(window.devicePixelRatio || 1, 2);
     const w = this.canvas.clientWidth,
       h = this.canvas.clientHeight;
     if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {

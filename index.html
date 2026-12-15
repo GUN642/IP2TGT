@@ -26,7 +26,7 @@
       rel="stylesheet"
     />
     <link href="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
-    <link href="css/style.css?v=40" rel="stylesheet" />
+    <link href="css/style.css?v=41" rel="stylesheet" />
     <script src="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Cesium.js"></script>
   </head>
   <body>
@@ -53,7 +53,7 @@
         </div>
         <div>
           <h1>IP <span>→</span> TGT</h1>
-          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v40</button></p>
+          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v41</button></p>
         </div>
         <button id="tutBtn" class="icon-btn" title="Tutorial / Anleitung (?)" aria-label="Tutorial öffnen">?</button>
         <button id="panelClose" class="icon-btn" title="Panel einklappen (P)">⟨</button>
@@ -215,7 +215,9 @@
           <label class="field"
             ><span>Kartenhintergrund</span
             ><select id="plMap">
-              <option value="aerial">Luftbild Google</option>
+              <option value="aerial">Luftbild automatisch</option>
+              <option value="wms">Luftbild Intranet-WMS (GIS-Portal)</option>
+              <option value="google">Luftbild Google</option>
               <option value="globe">Luftbild aus 3D-Globus (Aufnahme)</option>
               <option value="topo">Topografisch (OpenTopoMap)</option>
               <option value="osm">OpenStreetMap</option>
@@ -545,7 +547,9 @@
         <b class="plate-title">Target Approach Plate</b>
         <select id="plLzDlg" class="plate-map" title="Landezone" hidden></select>
         <select id="plMapDlg" class="plate-map" title="Kartenhintergrund">
-          <option value="aerial">Luftbild Google</option>
+          <option value="aerial">Luftbild automatisch</option>
+          <option value="wms">Luftbild Intranet-WMS</option>
+          <option value="google">Luftbild Google</option>
           <option value="globe">Luftbild 3D-Globus</option>
           <option value="topo">Topo</option>
           <option value="osm">OSM</option>
@@ -611,6 +615,6 @@
       </div>
     </dialog>
 
-    <script type="module" src="js/app.js?v=40"></script>
+    <script type="module" src="js/app.js?v=41"></script>
   </body>
 </html>

@@ -1,7 +1,7 @@
 // 2D-Kartenauswahl für TGT und IP (Leaflet): Klicken, Marker ziehen, Ortssuche, eigene GPS-Position.
 
-import * as geo from "./geo.js?v=40";
-import { googleTile, wmsTile, wmsImgTile, wmsConfigured } from "./imagery.js?v=40";
+import * as geo from "./geo.js?v=41";
+import { googleTile, wmsTile, wmsImgTile, wmsConfigured } from "./imagery.js?v=41";
 
 const LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/";
 const $ = (id) => document.getElementById(id);
@@ -137,13 +137,15 @@ function initMap() {
   bases.Topografisch = topo;
   bases.OpenStreetMap = osm;
   // gewählte Luftbildquelle der App hat Vorrang vor dem zuletzt gewählten Luftbild-Layer
-  let name = store("layer");
+  // Ohne eigene Wahl im Layer-Menü gilt die Luftbildquelle der App; eine Wahl (auch Google) bleibt erhalten.
+  // Ist der Intranet-WMS nicht erreichbar, wird stattdessen Google gezeigt.
+  let name = store("layer2");
   const wmsName = "Luftbild (Intranet-WMS)";
-  if (st.imagery === "wms" && bases[wmsName] && (!name || name === "Luftbild (Google)")) name = wmsName;
-  if (st.imagery !== "wms" && name === wmsName) name = "Luftbild (Google)";
+  if (!name) name = st.imagery === "wms" && bases[wmsName] ? wmsName : "Luftbild (Google)";
+  if (st.imagery !== "wms" && st.wmsDown && name === wmsName) name = "Luftbild (Google)";
   (bases[name] || bases["Luftbild (Google)"]).addTo(map);
   L.control.layers(bases, null, { position: "topright" }).addTo(map);
-  map.on("baselayerchange", (e) => store("layer", e.name));
+  map.on("baselayerchange", (e) => store("layer2", e.name));
   L.control.scale({ metric: true, imperial: false, position: "bottomleft" }).addTo(map);
 
   st.line = L.polyline([], { color: "#42e3a0", weight: 3, dashArray: "10 8", opacity: 0.95 }).addTo(map);
@@ -353,6 +355,7 @@ export async function openMapPicker(opts) {
   st.others = opts.others || [];
   st.tgtLabel = opts.tgtLabel || "LZ";
   st.imagery = opts.imagery || "google";
+  st.wmsDown = !!opts.wmsDown;
   document.querySelector('#mapActive button[data-v="tgt"]').innerHTML =
     `<span class="dot tgt"></span> ${st.tgtLabel} setzen`;
   $("mapSearchInput").value = "";
