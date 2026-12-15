@@ -116,7 +116,7 @@ const STEPS = [
     title: "9 · Briefing, Teilen, App",
     img: ["chase.jpg"],
     html: `<ul>
-        <li><b>Screenshot</b> (Kamera-Knopf, Taste S) und <b>Video</b> (REC, Taste V) – wird Bild für Bild in hoher Auflösung gerendert (flüssig, 30 fps) und läuft vom Anfang bis nach der Landung. Ansicht/NVG/HUD vorher wählen.</li>
+        <li><b>Screenshot</b> (Kamera-Knopf, Taste S) und <b>Video</b> (REC, Taste V) – die Aufnahme startet am Anfang und endet nach der Landung.</li>
         <li><b>Link</b> im Panel kopiert die Mission als teilbaren Link.</li>
         <li><b>⤓ Als App installieren</b> unter <i>Daten &amp; Darstellung</i> (iPhone: Teilen → Zum Home-Bildschirm).</li>
         <li><b>📦 Planungsgebiet speichern</b>: Luftbilder, Gelände und OSM-Daten rund um alle Routen einmal laden –

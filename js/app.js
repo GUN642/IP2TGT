@@ -1,23 +1,23 @@
 // IP2TGT – Hauptanwendung: UI, Szenen-Setup, Kameras, Simulationsschleife.
 
-import * as geo from "./geo.js?v=41";
-import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=41";
-import { getHelicopterDef } from "./models.js?v=41";
-import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=41";
-import { VisualMode } from "./nvg.js?v=41";
-import { Hud } from "./hud.js?v=41";
-import { mountCockpit, moveCockpit } from "./cockpit.js?v=41";
-import { createCapture, createHqEncoder, hqSupported } from "./capture.js?v=41";
-import { initTutorial } from "./tutorial.js?v=41";
-import { initChangelog, APP_VERSION } from "./changelog.js?v=41";
-import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=41";
-import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=41";
-import { loadObstacles, obstacleQuery } from "./obstacles.js?v=41";
-import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=41";
-import { renderPlate } from "./plate.js?v=41";
-import { googleTile, googleImageryProvider, setImageryKeys, setWms, wmsTile, wmsImageryProvider, wmsConfigured, wmsProbe, DEFAULT_WMS } from "./imagery.js?v=41";
-import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=41";
-import { SkyFx } from "./skyfx.js?v=41";
+import * as geo from "./geo.js?v=42";
+import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=42";
+import { getHelicopterDef } from "./models.js?v=42";
+import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=42";
+import { VisualMode } from "./nvg.js?v=42";
+import { Hud } from "./hud.js?v=42";
+import { mountCockpit, moveCockpit } from "./cockpit.js?v=42";
+import { createCapture } from "./capture.js?v=42";
+import { initTutorial } from "./tutorial.js?v=42";
+import { initChangelog, APP_VERSION } from "./changelog.js?v=42";
+import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=42";
+import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=42";
+import { loadObstacles, obstacleQuery } from "./obstacles.js?v=42";
+import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=42";
+import { renderPlate } from "./plate.js?v=42";
+import { googleTile, googleImageryProvider, setImageryKeys, setWms, wmsTile, wmsImageryProvider, wmsConfigured, wmsProbe, DEFAULT_WMS } from "./imagery.js?v=42";
+import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=42";
+import { SkyFx } from "./skyfx.js?v=42";
 
 const Cesium = window.Cesium;
 const { NM, FT, KT } = geo;
@@ -2538,8 +2538,7 @@ function updateCamera(st, mats) {
 const labelPos = new Cesium.Cartesian3();
 scene.preUpdate.addEventListener(() => {
   const now = performance.now();
-  // feste Schrittweite bei der hochauflösenden Aufnahme (Bild für Bild), sonst Echtzeit
-  const dt = sim.fixedDt != null ? sim.fixedDt : Math.min((now - sim.last) / 1000, 0.25);
+  const dt = Math.min((now - sim.last) / 1000, 0.25);
   sim.last = now;
   if (!sim.traj || !heli) return;
   if (sim.playing) {
@@ -2788,162 +2787,8 @@ async function takeScreenshot() {
 }
 
 async function toggleRecording() {
-  if (hqRec) {
-    hqRec.cancel = true;
-    return;
-  }
   if (capture.recording) return stopRecording();
   if (!sim.traj) return;
-  if (hqSupported()) {
-    try {
-      return await recordHq();
-    } catch (e) {
-      console.warn("HQ-Aufnahme", e);
-      toast(`Hochauflösende Aufnahme nicht möglich (${e.message || e}) – Echtzeit-Aufnahme wird verwendet.`, true, 7000);
-    }
-  }
-  return recordLive();
-}
-
-// ---------------------------------------------------------------------------
-// Hochauflösende Aufnahme: Anflug wird Bild für Bild mit fester Zeitschrittweite gerendert
-// (Auflösung bis 2560 px, scharfe Luftbilder: auf Kacheln wird gewartet), 30 fps, H.264/MP4.
-// ---------------------------------------------------------------------------
-const REC_FPS = 30;
-let hqRec = null;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const tilesReady = () => globe.tilesLoaded && (!data.tileset || data.tileset.tilesLoaded);
-// Ladefortschritt (Warteschlangen) – zum Erkennen, ob noch etwas vorangeht
-const loadQ = { globe: 0, tileset: 0, changed: 0 };
-globe.tileLoadProgressEvent.addEventListener((n) => {
-  if (n !== loadQ.globe) loadQ.changed = performance.now();
-  loadQ.globe = n;
-});
-function watchTileset(ts) {
-  ts?.loadProgress?.addEventListener((pending, processing) => {
-    const n = pending + processing;
-    if (n !== loadQ.tileset) loadQ.changed = performance.now();
-    loadQ.tileset = n;
-  });
-}
-/** Auf Kacheln warten, solange sie geladen werden und es vorangeht (höchstens maxMs) */
-async function waitTiles(st, maxMs) {
-  const t0 = performance.now();
-  loadQ.changed = t0;
-  while (!tilesReady() && !st.cancel) {
-    const now = performance.now();
-    if (now - t0 > maxMs || now - loadQ.changed > 700) break; // fertig oder hängt (z. B. Kachel nicht erreichbar)
-    await sleep(25);
-    viewer.render();
-  }
-}
-
-async function recordHq() {
-  const sc = scene.canvas;
-  const aspect = sc.clientHeight / Math.max(1, sc.clientWidth);
-  const even = (v) => Math.max(2, Math.round(v / 2) * 2);
-  // längste Seite 2560, 1920 oder 1280 px – je nachdem, was der Encoder des Geräts kann
-  const sizes = [2560, 1920, 1280].map((L) => (aspect <= 1 ? [L, even(L * aspect)] : [even(L / aspect), L]));
-  const name = `IP2TGT_${missionTag()}_Anflug`;
-  loading("Video (hochauflösend)", "Encoder wird vorbereitet …");
-  let enc;
-  try {
-    enc = await createHqEncoder(name, sizes, REC_FPS);
-  } catch (e) {
-    loading(false);
-    throw e;
-  }
-  const st = { cancel: false };
-  hqRec = st;
-  if (data.tileset && !data.tileset._ip2tgtWatched) {
-    data.tileset._ip2tgtWatched = true;
-    watchTileset(data.tileset);
-  }
-  const saved = {
-    res: viewer.resolutionScale,
-    sse: globe.maximumScreenSpaceError,
-    tsse: data.tileset?.maximumScreenSpaceError,
-    loop: viewer.useDefaultRenderLoop,
-  };
-  setPlaying(false);
-  viewer.useDefaultRenderLoop = false;
-  hud.dprOverride = enc.w / Math.max(1, sc.clientWidth);
-  // schärfere Luftbilder und 3D-Kacheln (Renderzeit spielt keine Rolle)
-  globe.maximumScreenSpaceError = Math.min(saved.sse, 1.0);
-  if (data.tileset) data.tileset.maximumScreenSpaceError = Math.min(saved.tsse, 4);
-  $("recBtn").classList.add("rec");
-  $("recBtn").title = "Aufnahme abbrechen (V)";
-  $("loadCancel").hidden = false;
-  const speed = SPEEDS[sim.speedIdx];
-  const tEnd = sim.total;
-  const nFrames = Math.ceil((tEnd / speed + 1.5) * REC_FPS);
-  let ok = false;
-  try {
-    // Zeichenpuffer auf Zielauflösung bringen
-    sim.t = 0;
-    sim.prevAlt = null;
-    sim.fixedDt = 0;
-    for (let k = 0; k < 4; k++) {
-      viewer.resize();
-      viewer.render();
-      const f = enc.w / sc.width;
-      if (Math.abs(f - 1) < 0.005) break;
-      viewer.resolutionScale *= f;
-    }
-    const target = await capture.hqTarget(enc.w, enc.h);
-    const t0 = performance.now();
-    for (let i = 0; i < nFrames && !st.cancel; i++) {
-      sim.t = Math.min((i * speed) / REC_FPS, tEnd);
-      sim.fixedDt = i ? 1 / REC_FPS : 0;
-      viewer.render();
-      // bei eingefrorener Zeit warten, bis Luftbild-/3D-Kacheln geladen sind (scharfes Bild)
-      sim.fixedDt = 0;
-      await waitTiles(st, i === 0 ? 20000 : 1500);
-      await enc.addFrame(target.c, i);
-      if (i % 3 === 0) {
-        const el = (performance.now() - t0) / 1000;
-        const rest = i ? (el / (i + 1)) * (nFrames - i - 1) : 0;
-        loading(
-          null,
-          `Bild ${i + 1} / ${nFrames} · ${Math.round(((i + 1) / nFrames) * 100)} % · ${enc.w}×${enc.h}, ${REC_FPS} fps` +
-            (i > 20 ? ` · noch ca. ${geo.fmtTime(rest)}` : ""),
-        );
-        await sleep(0);
-      }
-    }
-    if (st.cancel) {
-      enc.abort();
-      toast("Aufnahme abgebrochen");
-    } else {
-      loading(null, "Video wird gespeichert …");
-      const size = await enc.finish();
-      ok = true;
-      toast(size ? `Video gespeichert (${enc.w}×${enc.h}, ${(size / 1048576).toFixed(1)} MB)` : "Video leer – nichts gespeichert", !size);
-    }
-  } catch (e) {
-    console.error(e);
-    enc.abort();
-    toast("Videoaufnahme fehlgeschlagen: " + (e.message || e), true, 7000);
-  } finally {
-    hqRec = null;
-    sim.fixedDt = null;
-    hud.dprOverride = 0;
-    await capture.hqTarget(0);
-    viewer.resolutionScale = saved.res;
-    globe.maximumScreenSpaceError = saved.sse;
-    if (data.tileset && saved.tsse != null) data.tileset.maximumScreenSpaceError = saved.tsse;
-    viewer.useDefaultRenderLoop = saved.loop;
-    $("loadCancel").hidden = true;
-    loading(false);
-    $("recBtn").classList.remove("rec");
-    $("recBtn").title = "Anflug als Video aufnehmen (V)";
-    sim.last = performance.now();
-  }
-  return ok;
-}
-
-/** Echtzeit-Aufnahme (Rückfall ohne WebCodecs): Bildschirm mitschneiden */
-async function recordLive() {
   if (!capture.supportsVideo()) return toast("Videoaufnahme wird von diesem Browser nicht unterstützt.", true, 6000);
   try {
     sim.t = 0;
@@ -3046,12 +2891,6 @@ $("trafficList").addEventListener("click", (e) => {
 window.addEventListener("keydown", (e) => {
   if (e.target.closest && e.target.closest("input, select, textarea, dialog")) return;
   const k = e.key;
-  // während der hochauflösenden Aufnahme nur Abbrechen (V / Esc)
-  if (hqRec) {
-    if (k === "v" || k === "V" || k === "Escape") hqRec.cancel = true;
-    e.preventDefault();
-    return;
-  }
   if (k === " ") {
     e.preventDefault();
     setPlaying(!sim.playing);
@@ -3558,10 +3397,7 @@ Download ca. ${mb} MB.`,
     renderAreaList();
   }
 });
-$("loadCancel").addEventListener("click", () => {
-  if (hqRec) hqRec.cancel = true;
-  else areaAbort?.abort();
-});
+$("loadCancel").addEventListener("click", () => areaAbort?.abort());
 
 $("startBtn").addEventListener("click", startMission);
 $("plateBtn").addEventListener("click", makePlate);
@@ -3729,7 +3565,7 @@ $("platePptx").addEventListener("click", async () => {
   const b = $("platePptx");
   b.disabled = true;
   try {
-    const { exportPlatePptx } = await import("./pptx.js?v=41");
+    const { exportPlatePptx } = await import("./pptx.js?v=42");
     await exportPlatePptx(lastVector, plateName);
   } catch (e) {
     console.error(e);

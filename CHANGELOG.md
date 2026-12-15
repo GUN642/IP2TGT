@@ -2,6 +2,10 @@
 
 Alle Änderungen an IP2TGT. Die App zeigt nach einem Update einmalig die Neuerungen an; der vollständige Changelog ist in der App über die Versionsnummer oben im Planungspanel oder „📋 Changelog“ erreichbar.
 
+## v42 – Video-Aufnahme wieder in Echtzeit (2026-12-15)
+
+- Video-Aufnahme wieder wie vor v41: Aufnahme in Echtzeit, ohne langes Rendern und Puffern.
+
 ## v41 – Hochauflösendes, flüssiges Video; Google-Luftbild wählbar (2026-12-15)
 
 - Video-Aufnahme neu: Der Anflug wird Bild für Bild gerendert – bis 2560 px Breite, gleichmäßig 30 fps, kein Ruckeln mehr. Vor jedem Bild wird auf die Luftbild- und 3D-Kacheln gewartet, mit höherer Kachelauflösung als am Bildschirm. Fortschritt mit Restzeit; Abbrechen mit dem Knopf, V oder Esc.

@@ -77,98 +77,12 @@ const MIMES = [
   ["video/webm", "webm"],
 ];
 
-// ---------------------------------------------------------------------------
-// Hochauflösende Aufnahme: Bild für Bild gerendert und mit WebCodecs (H.264) in MP4 verpackt.
-// Jedes Bild bekommt einen festen Zeitstempel – das Video läuft daher immer flüssig mit
-// gleichmäßiger Bildrate, egal wie lange das Rendern eines Bildes dauert.
-// ---------------------------------------------------------------------------
-
-const MUXER = "https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.1/build/mp4-muxer.mjs";
-// H.264-Profile von hoch nach niedrig (High 5.1 / 4.2 / 4.0, Main 4.0, Baseline)
-const AVC = ["avc1.640033", "avc1.64002A", "avc1.640028", "avc1.4D0028", "avc1.42E028"];
-
-export const hqSupported = () => !!(window.VideoEncoder && window.VideoFrame);
-
-/** Passende Encoder-Konfiguration für w×h suchen (oder null) */
-async function pickConfig(w, h, fps) {
-  const bitrate = Math.round(Math.min(40e6, w * h * fps * 0.2));
-  for (const codec of AVC) {
-    const cfg = { codec, width: w, height: h, bitrate, framerate: fps, avc: { format: "avc" } };
-    try {
-      const r = await VideoEncoder.isConfigSupported(cfg);
-      if (r.supported) return r.config || cfg;
-    } catch {}
-  }
-  return null;
-}
-
 /**
- * Encoder für das hochauflösende Video. sizes: Liste möglicher [w, h] (beste zuerst).
- * Liefert { w, h, addFrame(canvas, i), finish() -> Bytes, abort() } oder wirft.
- */
-export async function createHqEncoder(name, sizes, fps) {
-  let cfg = null,
-    w = 0,
-    h = 0;
-  for (const [sw, sh] of sizes) {
-    cfg = await pickConfig(sw, sh, fps);
-    if (cfg) {
-      w = sw;
-      h = sh;
-      break;
-    }
-  }
-  if (!cfg) throw new Error("H.264-Encoder in dieser Größe nicht verfügbar");
-  const { Muxer, ArrayBufferTarget } = await import(MUXER);
-  const muxer = new Muxer({
-    target: new ArrayBufferTarget(),
-    video: { codec: "avc", width: w, height: h, frameRate: fps },
-    fastStart: "in-memory",
-  });
-  let err = null;
-  const enc = new VideoEncoder({
-    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-    error: (e) => (err = e),
-  });
-  enc.configure({ ...cfg, latencyMode: "quality" });
-  const us = 1e6 / fps;
-  return {
-    w,
-    h,
-    codec: cfg.codec,
-    async addFrame(canvas, i) {
-      if (err) throw err;
-      const vf = new VideoFrame(canvas, { timestamp: Math.round(i * us), duration: Math.round(us) });
-      enc.encode(vf, { keyFrame: i % (fps * 2) === 0 });
-      vf.close();
-      // Warteschlange klein halten (Speicher)
-      while (enc.encodeQueueSize > 6) await new Promise((r) => setTimeout(r, 5));
-    },
-    async finish() {
-      await enc.flush();
-      if (err) throw err;
-      enc.close();
-      muxer.finalize();
-      const blob = new Blob([muxer.target.buffer], { type: "video/mp4" });
-      if (blob.size) download(blob, `${name}.mp4`);
-      return blob.size;
-    },
-    abort() {
-      try {
-        enc.close();
-      } catch {}
-    },
-  };
-}
-
-/**
- * scene: Cesium-Szene. Liefert { shot(name), startVideo(name, onStop), stopVideo(), recording,
- * hqTarget(w, h) (Zusammensetzen in ein Canvas fester Größe für die HQ-Aufnahme) }.
+ * scene: Cesium-Szene. Liefert { shot(name), startVideo(name, onStop), stopVideo(), recording }.
  */
 export function createCapture(scene) {
   let pendingShot = null;
   let rec = null;
-  let hq = null;
 
   scene.postRender.addEventListener(() => {
     const sc = scene.canvas;
@@ -188,29 +102,11 @@ export function createCapture(scene) {
       prepareCockpit(rec.c.width, rec.c.height);
       compose(rec.ctx, sc, rec.c.width, rec.c.height);
     }
-    if (hq) {
-      prepareCockpit(hq.c.width, hq.c.height);
-      compose(hq.ctx, sc, hq.c.width, hq.c.height);
-      hq.n++;
-    }
   });
 
   return {
     get recording() {
       return !!rec;
-    },
-    /** HQ-Aufnahme: Ziel-Canvas w×h, wird nach jedem Rendern befüllt (null = aus) */
-    async hqTarget(w, h) {
-      if (!w) {
-        hq = null;
-        return null;
-      }
-      const c = document.createElement("canvas");
-      c.width = w;
-      c.height = h;
-      await prepareCockpit(w, h);
-      hq = { c, ctx: c.getContext("2d"), n: 0 };
-      return hq;
     },
     async shot(name) {
       const sc = scene.canvas;

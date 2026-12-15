@@ -48,7 +48,7 @@ Web-App (reines HTML/JS, kein Build-Schritt) zur Simulation des Anflugs vom **In
 - Pause, Zeitraffer (0,25×–16×), Zeitleiste zum Spulen, teilbarer **Missions-Link**.
 - HUD-Meldungen: beim IP-Überflug `PASSING IP: X-n` (n = Minuten bis zur LZ), Verzögern, nach dem Aufsetzen `SAFE DOWN`, (bei „Im Hover bleiben“ `HOVER`), dann die verbleibende `GROUND TIME` in Sekunden und `LIFT OFF` mit Overshoot heading.
 - **Planungsgebiet offline speichern** (📦): lädt für das Gebiet ±3 km um die Landezonen einmal OSM-Daten (Gebäude, Leitungen, Masten, Wald) und Geländekacheln herunter (Google-Luftbilder werden nicht vorab geladen); der Routenteil außerhalb des Gebiets wird bei Bedarf online ergänzt und legt sie dauerhaft im Browser ab. Danach lädt jede Änderung innerhalb des Gebiets (LZ verschieben, Höhe, Speed, weitere LZ) nichts mehr neu. Zusätzlich hält der Service Worker alle einmal geladenen Luftbild-, Gelände- und 3D-Kacheln vor (auch Cesium World Terrain und Bibliotheken).
-- **Screenshot** (Kamera-Knopf, Taste `S`) und **Video des gesamten Anflugs** (REC, Taste `V`) für das Briefing: Das Video wird **Bild für Bild gerendert** (bis 2560 px Breite, gleichmäßig 30 fps, H.264/MP4) – es ruckelt nicht, egal wie schnell der Rechner ist, und vor jedem Bild wird auf die Luftbild-/3D-Kacheln gewartet (scharf, höhere Kachelauflösung). Es läuft vom Anfang bis nach der Landung im eingestellten Zeitraffer; Ansicht, Tag/NVG und HUD vorher wählen. Fortschritt mit Restzeit wird angezeigt, Abbrechen mit dem Knopf, `V` oder `Esc`. Browser ohne WebCodecs nehmen wie bisher in Echtzeit auf (MP4 oder WebM).
+- **Screenshot** (Kamera-Knopf, Taste `S`) und **Video des gesamten Anflugs** (REC, Taste `V`) für das Briefing: Aufnahme startet am Anfang, läuft mit dem eingestellten Zeitraffer und endet automatisch nach der Landung; Ansicht, Tag/NVG und HUD lassen sich währenddessen umschalten. Gespeichert wird als MP4 (H.264), wenn der Browser es kann, sonst WebM.
 - **Als Web-App installierbar** (Chrome/Edge/Samsung Internet: „Als App installieren“ im Panel bzw. Browsermenü; iPhone/iPad: Teilen → „Zum Home-Bildschirm“).
 
 ## Geodaten
@@ -84,7 +84,7 @@ OSM-Abfragen (Overpass) laufen parallel, fragen bei langsamer Antwort nach 8 s z
 | `?` | Tutorial |
 | `L` | Callsigns über Luftfahrzeugen ein/aus |
 | `Tab` / `Umschalt+Tab` | Zur nächsten / vorherigen Maschine wechseln (Kamera, HUD, Telemetrie) |
-| `V` | Video-Aufnahme starten/abbrechen |
+| `V` | Video-Aufnahme starten/stoppen |
 
 ## Hosting auf GitHub Pages
 

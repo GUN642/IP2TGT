@@ -3,6 +3,14 @@
 
 export const CHANGELOG = [
   {
+    version: 42,
+    date: "2026-12-15",
+    title: "Video-Aufnahme wieder in Echtzeit",
+    items: [
+      "Video-Aufnahme wieder wie vor v41: Aufnahme in Echtzeit, ohne langes Rendern und Puffern.",
+    ],
+  },
+  {
     version: 41,
     date: "2026-12-15",
     title: "Hochauflösendes, flüssiges Video; Google-Luftbild wählbar",
