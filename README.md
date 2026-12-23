@@ -49,6 +49,10 @@ Web-App (reines HTML/JS, kein Build-Schritt) zur Simulation des Anflugs vom **In
 - HUD-Meldungen: beim IP-Überflug `PASSING IP: X-n` (n = Minuten bis zur LZ), Verzögern, nach dem Aufsetzen `SAFE DOWN`, (bei „Im Hover bleiben“ `HOVER`), dann die verbleibende `GROUND TIME` in Sekunden und `LIFT OFF` mit Overshoot heading.
 - **Planungsgebiet offline speichern** (📦): lädt für das Gebiet ±3 km um die Landezonen einmal OSM-Daten (Gebäude, Leitungen, Masten, Wald) und Geländekacheln herunter (Google-Luftbilder werden nicht vorab geladen); der Routenteil außerhalb des Gebiets wird bei Bedarf online ergänzt und legt sie dauerhaft im Browser ab. Danach lädt jede Änderung innerhalb des Gebiets (LZ verschieben, Höhe, Speed, weitere LZ) nichts mehr neu. Zusätzlich hält der Service Worker alle einmal geladenen Luftbild-, Gelände- und 3D-Kacheln vor (auch Cesium World Terrain und Bibliotheken).
 - **Höhenprofil als Seitenansicht** (⛰ Profil in der Steuerleiste, Taste `G`): Gelände entlang des ganzen Flugwegs (Anflug ab Start über IP bis LZ und Abflug) mit Hindernissen nach Art – Gebäude, Bäume/Wald, Masten/Türme/Windräder, Leitungen –, geplanter Flughöhe, IP und LZ sowie der aktuellen Position des gewählten Luftfahrzeugs. Daneben stehen Höhe (ft MSL) und der aktuelle Abstand über Grund bzw. über dem höchsten Hindernis.
+- **LZ-Prüfung** (🔍 in jeder LZ-Karte): Hangneigung in % und Grad mit Richtung (aus dem Geländemodell), Platz für das Muster (Vielfaches der Gesamtlänge mit Rotoren, Richtwert ≥ 2 ×), nächstes Hindernis und hindernisfreier Durchmesser, Hindernisverhältnis Höhe : Abstand in 5°-Sektoren (grün flacher 1:10, gelb bis 1:5, rot steiler), freie Kurse und günstigste Kurse. Alles Richtwerte aus Geländemodell und OpenStreetMap.
+- **Sicht auf die LZ:** Sichtlinie vom Cockpit zur LZ-Mitte über Gelände, Wald und Gebäude; zeigt, ab welcher Entfernung/Zeit die LZ durchgehend zu sehen ist (Balken im Höhenprofil, Marke „SICHT“ auf der Zeitleiste, LZ-Prüfung mit Vergleich bei 100 ft mehr Höhe). Leitungen und Masten verdecken nicht; die Sicht aus dem Cockpit nach unten wird nicht berücksichtigt.
+- **Missionen** (📁 oben im Panel): Planungen benannt im Browser speichern, laden und als `.json`-Datei exportieren/importieren. Nichts davon wird an einen Server gesendet.
+- **Briefing-Paket** (📑 unten im Panel): PDF (A4 quer) mit Übersicht (Reihenfolge, Zeiten, Grid, Kurse, Hinweise, geringster Abstand, Skizze) sowie Approach Plate und LZ-Blatt je Anflug; Seiten vor dem Speichern abwählbar.
 - **Screenshot** (Kamera-Knopf, Taste `S`) und **Video des gesamten Anflugs** (REC, Taste `V`) für das Briefing: Aufnahme startet am Anfang, läuft mit dem eingestellten Zeitraffer und endet automatisch nach der Landung; Ansicht, Tag/NVG und HUD lassen sich währenddessen umschalten. Gespeichert wird als MP4 (H.264), wenn der Browser es kann, sonst WebM.
 - **Als Web-App installierbar** (Chrome/Edge/Samsung Internet: „Als App installieren“ im Panel bzw. Browsermenü; iPhone/iPad: Teilen → „Zum Home-Bildschirm“).
 
@@ -112,6 +116,11 @@ js/pptx.js          TAP-Export als bearbeitbare PowerPoint-Datei (PptxGenJS)
 js/symbols.js       Hubschraubersymbole für die TAP (img/sym/, erzeugt mit tools/make_symbols.py)
 js/capture.js       Screenshot und Videoaufnahme (Szene + Cockpit + HUD)
 js/profileview.js   Höhenprofil (Seitenansicht) mit Hindernissen und Flugweg
+js/lzcheck.js       LZ-Prüfung: Hang, Platz, Hindernisse, Sektoren (Berechnung + Sektorrose)
+js/los.js           Sichtlinie Cockpit → LZ entlang des Höhenprofils
+js/missions.js      Missionen speichern/laden, Datei-Import mit Prüfung
+js/briefing.js      Seiten des Briefing-Pakets (Übersicht, LZ-Blatt)
+js/pdf.js           Einfacher PDF-Schreiber (eine JPEG-Seite je Blatt)
 js/tutorial.js      Bebildertes Tutorial (Bilder in img/tutorial/)
 js/areacache.js     Planungsgebiet offline speichern (OSM + Kacheln)
 js/changelog.js     Changelog-Daten und „Neu in dieser Version“-Popup (CHANGELOG.md parallel pflegen)

@@ -26,7 +26,7 @@
       rel="stylesheet"
     />
     <link href="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
-    <link href="css/style.css?v=43" rel="stylesheet" />
+    <link href="css/style.css?v=44" rel="stylesheet" />
     <script src="https://cdn.jsdelivr.net/npm/cesium@1.146.0/Build/Cesium/Cesium.js"></script>
   </head>
   <body>
@@ -53,13 +53,32 @@
         </div>
         <div>
           <h1>IP <span>→</span> TGT</h1>
-          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v43</button></p>
+          <p>Hubschrauber-Anflugsimulator · <button id="verBtn" class="ver" title="Changelog anzeigen">v44</button></p>
         </div>
         <button id="tutBtn" class="icon-btn" title="Tutorial / Anleitung (?)" aria-label="Tutorial öffnen">?</button>
         <button id="panelClose" class="icon-btn" title="Panel einklappen (P)">⟨</button>
       </header>
 
       <div class="scroll">
+        <section id="misSection">
+          <details>
+            <summary>📁 Missionen speichern / laden <span id="misCount" class="lz-count"></span></summary>
+            <div class="mis-save">
+              <input id="misName" type="text" maxlength="80" spellcheck="false" autocomplete="off" placeholder="Name der Mission" aria-label="Name der Mission" />
+              <button id="misSave" class="btn ghost">Speichern</button>
+            </div>
+            <div id="misList"></div>
+            <div class="mis-btns">
+              <button id="misImport" class="link-btn">⬆ Datei importieren …</button>
+              <button id="misExportAll" class="link-btn" hidden>⬇ Alle als Datei</button>
+            </div>
+            <input id="misFile" type="file" accept=".json,application/json" multiple hidden />
+            <p class="muted small hint">
+              Bleibt nur in diesem Browser. Zum Weitergeben oder für einen anderen PC als Datei speichern (⬇) – ohne
+              Server und ohne Link.
+            </p>
+          </details>
+        </section>
         <section id="lzSection">
           <h2><span class="dot tgt"></span>Landezonen (TGT / LZ)<span class="spacer"></span><span class="lz-count" id="lzCount"></span></h2>
           <div id="lzList"></div>
@@ -376,6 +395,9 @@
         <button id="previewBtn" class="btn ghost" title="Route auf der Karte anzeigen">Route zeigen</button>
         <button id="shareBtn" class="btn ghost" title="Mission als Link kopieren">Link</button>
         <button id="startBtn" class="btn primary">▶ Anflug starten</button>
+        <button id="briefBtn" class="btn ghost brief" title="Übersicht, Approach Plates und LZ-Blätter aller Anflüge in einer PDF">
+          📑 Briefing-Paket (PDF)
+        </button>
         <button id="plateBtn" class="btn plate" title="Target Approach Plate für die gewählte LZ erstellen">
           📄 Approach Plate erstellen
         </button>
@@ -405,7 +427,7 @@
     <!-- ===================== Höhenprofil (Seitenansicht) ===================== -->
     <div id="profileBox" class="glass" hidden>
       <div class="pf-head">
-        <b>HÖHENPROFIL</b><span id="pfInfo"></span><span class="spacer"></span>
+        <b>HÖHENPROFIL</b><span id="pfInfo"></span>
         <button id="pfClose" class="icon-btn sm" title="Höhenprofil ausblenden (G)" aria-label="Höhenprofil ausblenden">✕</button>
       </div>
       <canvas id="profileCanvas"></canvas>
@@ -577,6 +599,46 @@
       <div class="plate-wrap"><canvas id="plateCanvas"></canvas></div>
     </dialog>
 
+    <dialog id="lzChkDlg" class="glass lzchk-dlg">
+      <div class="map-head">
+        <b class="plate-title">LZ-Prüfung</b>
+        <select id="lzChkSel" class="plate-map" title="Landezone"></select>
+        <label class="lzchk-dia">LZ-Ø <input id="lzChkDia" type="number" min="10" max="400" step="5" inputmode="numeric" /> m</label>
+        <span class="muted small" id="lzChkStatus"></span>
+        <span class="spacer"></span>
+        <button id="lzChkClose" class="icon-btn" title="Schließen" aria-label="Schließen">✕</button>
+      </div>
+      <div id="lzChkBody">
+        <div class="lzchk-grid">
+          <div>
+            <canvas id="lzChkRose"></canvas>
+            <p class="lzchk-leg small">
+              <span><i class="good"></i>flacher 1:10</span><span><i class="warn"></i>bis 1:5</span
+              ><span><i class="bad"></i>steiler 1:5</span><span><i class="app"></i>Anflug</span><span><i class="dep"></i>Abflug</span>
+            </p>
+          </div>
+          <ul id="lzChkList"></ul>
+        </div>
+        <canvas id="lzChkProf" hidden></canvas>
+        <p class="muted small">
+          Ring: Hindernishöhe über der LZ im Verhältnis zum Abstand, je Richtung. Richtwerte aus Geländemodell (Raster
+          ca. 10–30 m) und OpenStreetMap; kleine Gräben, Zäune und nicht erfasste Hindernisse fehlen. Ersetzt keine
+          Erkundung der LZ.
+        </p>
+      </div>
+    </dialog>
+
+    <dialog id="briefDlg" class="glass brief-dlg">
+      <div class="map-head">
+        <b class="plate-title">Briefing-Paket</b>
+        <span class="muted small" id="brStatus"></span>
+        <span class="spacer"></span>
+        <button id="brPdf" class="btn primary">⬇ PDF</button>
+        <button id="brClose" class="icon-btn" title="Schließen" aria-label="Schließen">✕</button>
+      </div>
+      <div id="brPages"></div>
+    </dialog>
+
     <dialog id="mapDlg" class="glass map-dlg">
       <div class="map-head">
         <div class="seg" id="mapActive">
@@ -626,6 +688,6 @@
       </div>
     </dialog>
 
-    <script type="module" src="js/app.js?v=43"></script>
+    <script type="module" src="js/app.js?v=44"></script>
   </body>
 </html>

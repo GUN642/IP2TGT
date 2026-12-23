@@ -3,6 +3,17 @@
 
 export const CHANGELOG = [
   {
+    version: 44,
+    date: "2026-12-23",
+    title: "LZ-Prüfung, Sicht auf die LZ, Missionen, Briefing-Paket",
+    items: [
+      "<b>🔍 LZ prüfen</b> (in jeder LZ-Karte): Hangneigung und Hangrichtung, Platz für das Muster im LZ-Durchmesser, nächstes Hindernis, freie An- und Abflugsektoren als Rose sowie die günstigsten Kurse. Der LZ-Durchmesser lässt sich dort direkt ändern.",
+      "<b>Sicht auf die LZ</b>: berechnet, ab wo die LZ aus dem Cockpit durchgehend zu sehen ist und was sie davor verdeckt (Gelände, Wald, Gebäude) – im Höhenprofil als grün/roter Balken, auf der Zeitleiste als Marke „SICHT“ und in der LZ-Prüfung mit Vergleich bei 100 ft mehr Höhe.",
+      "<b>📁 Missionen speichern / laden</b> (oben im Panel): Planungen unter einem Namen im Browser ablegen, als Datei exportieren und auf einem anderen PC importieren – ohne Server und ohne Link.",
+      "<b>📑 Briefing-Paket (PDF)</b> (unten im Panel): Übersicht mit Zeiten, Reihenfolge und Hinweisen, dazu Approach Plate und LZ-Blatt (Höhenprofil, Sektoren, LZ-Prüfung) für jeden Anflug; einzelne Seiten abwählbar.",
+    ],
+  },
+  {
     version: 43,
     date: "2026-12-15",
     title: "Höhenprofil als Seitenansicht",

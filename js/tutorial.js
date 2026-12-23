@@ -23,7 +23,8 @@ const STEPS = [
         <li><code>51.1146, 9.2858</code> · <code>N51 06.876 E009 17.148</code></li>
       </ul>
       <p>Daneben: <b>Karte</b> (Punkt auf der Karte wählen) und <b>GPS</b> (aktuellen Standort übernehmen).
-      Darunter je LZ: <b>Muster</b>, <b>Callsign</b>, <b>Ground time</b> (s) und <b>Overshoot heading</b>.</p>`,
+      Darunter je LZ: <b>Muster</b>, <b>Callsign</b>, <b>Ground time</b> (s) und <b>Overshoot heading</b>.</p>
+      <p><b>🔍 LZ prüfen</b> zeigt Hangneigung, Platz, Hindernisse, freie An-/Abflugsektoren und ab wo die LZ in Sicht ist.</p>`,
   },
   {
     title: "1b · Mehrere LZs & Deconfliction",
@@ -116,6 +117,8 @@ const STEPS = [
     title: "9 · Briefing, Teilen, App",
     img: ["chase.jpg"],
     html: `<ul>
+        <li><b>📑 Briefing-Paket (PDF)</b> unten im Panel: Übersicht mit Zeiten, Approach Plates und LZ-Blätter aller Anflüge in einer Datei.</li>
+        <li><b>📁 Missionen</b> oben im Panel: Planung im Browser speichern oder als Datei weitergeben (kein Server).</li>
         <li><b>Screenshot</b> (Kamera-Knopf, Taste S) und <b>Video</b> (REC, Taste V) – die Aufnahme startet am Anfang und endet nach der Landung.</li>
         <li><b>Link</b> im Panel kopiert die Mission als teilbaren Link.</li>
         <li><b>⤓ Als App installieren</b> unter <i>Daten &amp; Darstellung</i> (iPhone: Teilen → Zum Home-Bildschirm).</li>

@@ -2214,3 +2214,236 @@ body.sim #panel:not(.closed) ~ #profileBox {
     bottom: 120px;
   }
 }
+
+/* ---------- Missionen ---------- */
+#misSection summary {
+  cursor: pointer;
+  font:
+    700 13px/1.4 Inter,
+    sans-serif;
+}
+.mis-save {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0 8px;
+}
+.mis-save input {
+  flex: 1;
+  min-width: 0;
+}
+.mis-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 0;
+  border-bottom: 1px solid var(--line);
+}
+.mis-load {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  padding: 7px 8px;
+  font:
+    500 12px/1.3 Inter,
+    sans-serif;
+  cursor: pointer;
+}
+.mis-load:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.mis-load b {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mis-load span {
+  color: var(--muted);
+}
+.mis-row.on .mis-load b {
+  color: var(--accent);
+}
+.mis-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 6px;
+}
+.btn.brief {
+  flex: 1 1 100%;
+}
+
+/* ---------- LZ-Prüfung ---------- */
+dialog.lzchk-dlg,
+dialog.brief-dlg {
+  padding: 0;
+  width: min(980px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+}
+dialog.lzchk-dlg[open],
+dialog.brief-dlg[open] {
+  display: flex;
+  flex-direction: column;
+}
+#lzChkBody {
+  overflow: auto;
+  padding: 12px 16px 14px;
+  transition: opacity 0.2s;
+}
+#lzChkBody.busy {
+  opacity: 0.55;
+}
+.lzchk-dia {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.lzchk-dia input {
+  width: 68px;
+  padding: 6px 8px;
+}
+.lzchk-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+#lzChkRose {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+}
+#lzChkProf {
+  display: block;
+  width: 100%;
+  height: 170px;
+  margin: 10px 0 6px;
+}
+#lzChkProf[hidden] {
+  display: none;
+}
+.lzchk-leg {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+.lzchk-leg i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 5px;
+}
+.lzchk-leg .good {
+  background: #2fbf71;
+}
+.lzchk-leg .warn {
+  background: #f0a92e;
+}
+.lzchk-leg .bad {
+  background: #e5484d;
+}
+.lzchk-leg .app {
+  background: #42e3a0;
+  height: 3px;
+  vertical-align: middle;
+}
+.lzchk-leg .dep {
+  background: #5cc8ff;
+  height: 3px;
+  vertical-align: middle;
+}
+#lzChkList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#lzChkList li {
+  display: flex;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+#lzChkList li > i {
+  flex: 0 0 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font:
+    800 12px/1 Inter,
+    sans-serif;
+  color: #0b0f14;
+  background: #9aa5b1;
+}
+#lzChkList .good > i {
+  background: #2fbf71;
+}
+#lzChkList .warn > i {
+  background: #f0a92e;
+}
+#lzChkList .bad > i {
+  background: #e5484d;
+  color: #fff;
+}
+#lzChkList b,
+#lzChkList span {
+  display: block;
+}
+#lzChkList b {
+  font-size: 14px;
+}
+#lzChkList span {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+#pfInfo .see {
+  color: var(--accent);
+}
+
+/* ---------- Briefing-Paket ---------- */
+#brPages {
+  overflow: auto;
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+.br-page {
+  cursor: pointer;
+  font-size: 13px;
+}
+.br-page img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 10 / 7;
+  border-radius: 6px;
+  background: #fff;
+  margin-bottom: 6px;
+}
+.br-page:has(input:not(:checked)) img {
+  opacity: 0.35;
+}
+.brief-dlg .btn.primary {
+  flex: 0 0 auto;
+}
+@media (max-width: 720px) {
+  .lzchk-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

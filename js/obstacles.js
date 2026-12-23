@@ -3,8 +3,8 @@
 // Windkraftanlagen, Wald/Gehölz sowie Einzelbäume und Baumreihen.
 // Höhen: OSM-Tag "height" wo erfasst, sonst typische Werte (als "geschätzt" markiert).
 
-import { overpassQuery, parseNum } from "./buildings.js?v=43";
-import { treeChunkGlb } from "./models.js?v=43";
+import { overpassQuery, parseNum } from "./buildings.js?v=44";
+import { treeChunkGlb } from "./models.js?v=44";
 
 const Cesium = window.Cesium;
 const DEG = Math.PI / 180;
@@ -334,7 +334,8 @@ export async function loadObstacles(scene, m, o) {
   const L = f.L;
   const [W_TREE, R_TREE] = treeArea(o.mobile);
   const render = o.render !== false;
-  const sampleGround = render ? o.sampleGround : (p) => Promise.resolve(p.map(() => 0));
+  const heights = render || !!o.heights; // Bodenhöhen auch ohne 3D (für Höhenprofile)
+  const sampleGround = heights ? o.sampleGround : (p) => Promise.resolve(p.map(() => 0));
   const q = obstacleQuery(m, o);
   // weitere Anflüge (andere LZs): eigene Routen-Koordinatensysteme
   const extra = (o.extra || []).map((e) => ({ f: makeFrame(e), lz: f.toUV(e.tgt.lat, e.tgt.lon) }));
@@ -606,6 +607,7 @@ export async function loadObstacles(scene, m, o) {
     if (!render) {
       // 2D: nur Lage der Bäume (für die Plate), keine Bodenhöhen und keine 3D-Modelle
       for (const t of trees) Object.assign(t, f.fromUV(t.u, t.v), { base: 0 });
+      if (heights && trees.length) (await sampleGround(trees)).forEach((g, i) => (trees[i].base = g));
     } else if (trees.length) {
       o.onStatus(`${trees.length.toLocaleString("de-DE")} Bäume werden platziert …`);
       const ll = trees.map((t) => f.fromUV(t.u, t.v));
@@ -683,7 +685,10 @@ export async function loadObstacles(scene, m, o) {
   result.plate = {
     towers: towerList.map((t) => ({ lat: t.lat, lon: t.lon, h: t.h, est: t.est })),
     points: pts.map((p) => ({ lat: p.lat, lon: p.lon, h: p.spec.top, est: p.spec.est, label: p.spec.label })),
-    spans: spans.map((sp) => ({ a: { lat: sp.a.lat, lon: sp.a.lon }, b: { lat: sp.b.lat, lon: sp.b.lon } })),
+    spans: spans.map((sp) => ({ 
+      a: { lat: sp.a.lat, lon: sp.a.lon, h: sp.a.h, est: sp.a.est },
+      b: { lat: sp.b.lat, lon: sp.b.lon, h: sp.b.h, est: sp.b.est },
+    })),
     wires: wireCross.map((w) => ({ lat: w.lat, lon: w.lon, agl: w.top - w.ground, est: w.est })),
     lzTrees: trees
       .filter((t) => Math.hypot(t.u - L, t.v) < 300 && t.lat != null)

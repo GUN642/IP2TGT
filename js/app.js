@@ -1,24 +1,27 @@
 // IP2TGT – Hauptanwendung: UI, Szenen-Setup, Kameras, Simulationsschleife.
 
-import * as geo from "./geo.js?v=43";
-import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=43";
-import { getHelicopterDef } from "./models.js?v=43";
-import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=43";
-import { VisualMode } from "./nvg.js?v=43";
-import { Hud } from "./hud.js?v=43";
-import { mountCockpit, moveCockpit } from "./cockpit.js?v=43";
-import { createCapture } from "./capture.js?v=43";
-import { ProfileView, PROFILE_LEGEND } from "./profileview.js?v=43";
-import { initTutorial } from "./tutorial.js?v=43";
-import { initChangelog, APP_VERSION } from "./changelog.js?v=43";
-import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=43";
-import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=43";
-import { loadObstacles, obstacleQuery } from "./obstacles.js?v=43";
-import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=43";
-import { renderPlate } from "./plate.js?v=43";
-import { googleTile, googleImageryProvider, setImageryKeys, setWms, wmsTile, wmsImageryProvider, wmsConfigured, wmsProbe, DEFAULT_WMS } from "./imagery.js?v=43";
-import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=43";
-import { SkyFx } from "./skyfx.js?v=43";
+import * as geo from "./geo.js?v=44";
+import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=44";
+import { getHelicopterDef } from "./models.js?v=44";
+import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=44";
+import { VisualMode } from "./nvg.js?v=44";
+import { Hud } from "./hud.js?v=44";
+import { mountCockpit, moveCockpit } from "./cockpit.js?v=44";
+import { createCapture } from "./capture.js?v=44";
+import { ProfileView, paintProfile, PROFILE_LEGEND, SIGHT_COLORS } from "./profileview.js?v=44";
+import { lzVisibility } from "./los.js?v=44";
+import { analyzeLz, assessLz, drawRose, HELI_LEN } from "./lzcheck.js?v=44";
+import { listMissions, saveMission, deleteMission, exportText, importText, sanitize } from "./missions.js?v=44";
+import { initTutorial } from "./tutorial.js?v=44";
+import { initChangelog, APP_VERSION } from "./changelog.js?v=44";
+import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=44";
+import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=44";
+import { loadObstacles, obstacleQuery } from "./obstacles.js?v=44";
+import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=44";
+import { renderPlate } from "./plate.js?v=44";
+import { googleTile, googleImageryProvider, setImageryKeys, setWms, wmsTile, wmsImageryProvider, wmsConfigured, wmsProbe, DEFAULT_WMS } from "./imagery.js?v=44";
+import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=44";
+import { SkyFx } from "./skyfx.js?v=44";
 
 const Cesium = window.Cesium;
 const { NM, FT, KT } = geo;
@@ -86,6 +89,7 @@ const DEFAULTS = {
   plMap: "aerial",
   plGoAround: "",
   plShow: null,
+  missionName: "",
   ipSpacing: 3,
   profileMode: "terrain",
   trees: true,
@@ -200,6 +204,7 @@ async function imagerySource() {
     cfg.own = 0;
   }
   cfg.own = Math.min(Math.max(0, cfg.own | 0), cfg.lzs.length - 1);
+  if (h.has("lzs") || h.has("tgt")) cfg.missionName = ""; // Planung aus dem Link, keine gespeicherte Mission
 })();
 
 const saveCfg = () => store.set("cfg", cfg);
@@ -282,11 +287,13 @@ function loading(title, text) {
   if (title) $("loadTitle").textContent = title;
   $("loadText").textContent = text || "";
 }
+const segSet = {}; // id -> Setter (Anzeige nachziehen, z. B. nach dem Laden einer Mission)
 function segInit(id, key, onChange) {
   const el = $(id);
   const set = (v) => {
     el.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
   };
+  segSet[id] = set;
   set(String(cfg[key] ?? ""));
   el.addEventListener("click", (e) => {
     const b = e.target.closest("button");
@@ -910,6 +917,7 @@ function renderLzCards() {
         </div>
       </div>
       <div class="lz-sum"></div>
+      <button type="button" class="link-btn lz-check" title="Hangneigung, Platz für das Muster, Hindernisse, freie Sektoren und Sicht auf die LZ">🔍 LZ prüfen</button>
     </div>`,
     )
     .join("");
@@ -1064,6 +1072,7 @@ function bindLzCards() {
       refreshLzCards();
     } else if (b.classList.contains("lz-pick")) pickOnMap("tgt", false, i);
     else if (b.classList.contains("lz-gps")) useGpsFor("tgt", b, i);
+    else if (b.classList.contains("lz-check")) openLzCheck(i);
   });
   $("lzAdd").addEventListener("click", () => {
     const prev = cfg.lzs[cfg.lzs.length - 1];
@@ -1519,6 +1528,72 @@ async function sampleGroundForMission(m, pts, onStatus) {
   return { ground, obstacles, N, kinds };
 }
 
+/** Geländehöhen beliebiger Punkte: beste Quelle der gewählten Geodaten; N = Abstand zum AWS-Höhenmodell */
+async function sampleTerrainBest(pts) {
+  const terr = await sampleTerrarium(pts, 14);
+  if (data.source !== "ion") return { ground: terr, N: 0 };
+  try {
+    const cs = pts.map((p) => Cesium.Cartographic.fromDegrees(p.lon, p.lat));
+    await Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, cs);
+    const ground = cs.map((c, i) => (isFinite(c.height) ? c.height : terr[i]));
+    const diffs = ground.map((g, i) => g - terr[i]).sort((a, b) => a - b);
+    return { ground, N: diffs[Math.floor(diffs.length / 2)] };
+  } catch (e) {
+    console.warn("Cesium-Gelände", e);
+    return { ground: terr, N: 0 };
+  }
+}
+
+/**
+ * Flüge ohne 3D-Aufbau berechnen (LZ-Prüfung, Briefing-Paket): nur Gelände und OSM-Daten.
+ * m = Mission mit .legs; Rückgabe je Anflug wie computeFlight, zusätzlich N.
+ */
+async function planFlights(m, onStatus) {
+  const { ds, all } = buildPaths(m.legs);
+  onStatus("Gelände-Höhenprofil …");
+  const { ground, N } = await sampleTerrainBest(all);
+  const base = (p) => sampleTerrarium(p, 14).then((h) => h.map((x) => x + N));
+  const kinds = { bld: null, tree: null, mast: null, wire: null };
+  const [fps, ob] = await Promise.all([
+    buildingFootprints(m.legs, onStatus, base).catch((e) => {
+      console.warn("Overpass-Gebäude", e);
+      osmErrors.push("Gebäude");
+      return [];
+    }),
+    loadObstacles(scene, m, {
+      trees: cfg.trees,
+      obstacles: true,
+      forestHeight: cfg.forestHeight,
+      mobile: isMobile,
+      render: false,
+      heights: true,
+      sampleGround: base,
+      onStatus,
+      extra: extraOf(m),
+      data: areaOsm(
+        m.legs,
+        "obstacles",
+        obstacleQuery(m, { obstacles: true, trees: cfg.trees, mobile: isMobile, extra: extraOf(m) }),
+      ),
+    }).catch((e) => {
+      console.warn("Hindernisse", e);
+      osmErrors.push("Hindernisse/Bäume");
+      return null;
+    }),
+  ]);
+  kinds.bld = obstacleHeights(all, fps);
+  Object.assign(kinds, ob?.profileTyped(all) || {});
+  const obstacles = all.map((_, i) =>
+    cfg.obstacles ? Math.max(kinds.bld[i], kinds.tree?.[i] ?? -Infinity, kinds.mast?.[i] ?? -Infinity, kinds.wire?.[i] ?? -Infinity) : -Infinity,
+  );
+  const take = slicer({ ground, obstacles, kinds });
+  return m.legs.map((leg) => {
+    const A = take(leg.path.pts.length);
+    const Dp = take(leg.dep.pts.length - 1);
+    return { ...computeFlight(leg, A, Dp, ds), N };
+  });
+}
+
 let obstKey = null;
 const otherLegs = (m) => (m.legs || []).filter((l) => l.i !== m.i);
 const extraOf = (m) => otherLegs(m).map((l) => ({ start: l.start, tgt: l.tgt }));
@@ -1610,8 +1685,9 @@ const legsKey = (legs) => legs.map(routeKey).join("|");
 let fpCache = { key: null, list: null };
 async function buildingFootprints(legs, onStatus, sampleGround = null) {
   const rk = legsKey(legs);
-  if (osmKey === rk && data.osmFootprints?.length) return data.osmFootprints;
-  const key = rk + (sampleGround ? ":g" : ":");
+  // 3D-Gebäude der Standardquelle: Bodenhöhen passen nur, solange diese Quelle aktiv ist
+  if (osmKey === rk && data.osmFootprints?.length && (!sampleGround || data.source === "standard")) return data.osmFootprints;
+  const key = rk + (sampleGround ? ":g" + data.source : ":");
   // Grundrisse ohne Bodenhöhen: jeder Eintrag zu diesen Routen passt
   if (fpCache.key === key || (!sampleGround && fpCache.key?.split(":")[0] === rk)) return fpCache.list;
   const res = await loadOsmBuildings(legs.map(buildingPolygon), sampleGround, onStatus, {
@@ -1736,6 +1812,93 @@ function autoSequence(m) {
 /** Chalk-Nummer = Reihenfolge am IP */
 const chalkOf = (m, leg) => ipOrder(m).indexOf(leg) + 1;
 
+/** OSM-Gebäude und Hindernisse eines Anflugs in 2D (Plate, LZ-Prüfung) */
+async function obstacles2d(m, status) {
+  prefetchOsm({ ...m, legs: [m] }, { buildings: true, obstacles: true, trees: cfg.trees });
+  const [fps, ob] = await Promise.all([
+    buildingFootprints([m], status).catch((e) => {
+      console.warn(e);
+      osmErrors.push("Gebäude");
+      return [];
+    }),
+    plateObstacles({ ...m, legs: [m] }, status).catch((e) => {
+      console.warn(e);
+      osmErrors.push("Hindernisse/Bäume");
+      return {};
+    }),
+  ]);
+  return {
+    buildings: fps || [],
+    lzTrees: ob.lzTrees || [],
+    towers: ob.towers || [],
+    points: ob.points || [],
+    spans: ob.spans || [],
+    wires: ob.wires || [],
+  };
+}
+
+/** Alle Angaben für die Plate eines Anflugs (Kartenhintergrund noch offen, siehe applyPlateMap) */
+async function plateData(mAll, m, status) {
+  // Für die Plate reicht 2D: Satellitenbild + OSM-Grundrisse/Hindernisse, kein 3D-Aufbau
+  const elevP = sampleTerrarium([m.tgt], 14).catch(() => [NaN]);
+  const obstacles = await obstacles2d(m, status);
+  const [elev] = await elevP;
+  return {
+    header: {
+      callsign: m.cs,
+      sequence: cfg.plSequence || (mAll.legs.length > 1 ? autoSequence(mAll) : ""),
+      alternate: cfg.plAlternate,
+      lz: m.name,
+      grid: geo.toMgrs(m.tgt.lat, m.tgt.lon),
+      elev: isFinite(elev) ? `${Math.round(elev / FT)} ft` : "—",
+      remarks: cfg.plRemarks,
+    },
+    tgt: m.tgt,
+    ip: m.ip,
+    courseTrue: m.courseTrue,
+    courseMag: m.courseMag,
+    depMag: m.depMag,
+    depTrue: m.depTrue,
+    eteSec: m.ete,
+    // weitere LZs (gleicher IP) zur Orientierung / Deconfliction
+    others: mAll.legs
+      .filter((l) => l !== m)
+      .map((l) => ({
+        lat: l.tgt.lat,
+        lon: l.tgt.lon,
+        name: l.name,
+        cs: l.cs,
+        depTrue: l.depTrue,
+        depMag: l.depMag,
+        courseTrue: l.courseTrue,
+        heli: l.heli,
+        chalk: chalkOf(mAll, l),
+      })),
+    heli: m.heli,
+    chalk: chalkOf(mAll, m),
+    goAround: cfg.plGoAround,
+    show: plShow(),
+    unit: UNIT(),
+    astro: plateAstro(m),
+    lzDiameter: Math.max(10, cfg.plDiameter || 60),
+    obstacles,
+  };
+}
+function plateSources(P) {
+  // Luftbild-Kacheln von Google oder vom eigenen WMS (Einfarbige Sperrbilder gelten bei Google als Fehlschlag)
+  const note = (d, msg) => {
+    if (d.errors.length < 3 && !d.errors.includes(msg)) d.errors.push(msg);
+  };
+  P.tileSource = async (x, y, z, d) => {
+    const g = P.useWms
+      ? await wmsTile(x, y, z, (msg) => note(d, `WMS: ${msg}`))
+      : await googleTile(x, y, z, (msg) => note(d, `Google: ${msg}`));
+    d.google[g ? "ok" : "fail"]++;
+    return g;
+  };
+  if (globe.show) P.capture = captureGlobe;
+}
+
 async function makePlate() {
   saveInputs();
   const mAll = computeMission();
@@ -1743,87 +1906,13 @@ async function makePlate() {
   const m = mAll.legs.find((l) => l.i === cfg.plLzIdx) || mAll;
   $("plateBtn").disabled = true;
   try {
-    // Für die Plate reicht 2D: Satellitenbild + OSM-Grundrisse/Hindernisse, kein 3D-Aufbau
     loading("Approach Plate", "OSM-Gebäude und Hindernisse werden geladen …");
     osmErrors = [];
-    const status = (t) => loading(null, t);
-    prefetchOsm({ ...m, legs: [m] }, { buildings: true, obstacles: true, trees: cfg.trees });
-    const elevP = sampleTerrarium([m.tgt], 14).catch(() => [NaN]);
-    const [fps, ob] = await Promise.all([
-      buildingFootprints([m], status).catch((e) => {
-        console.warn(e);
-        osmErrors.push("Gebäude");
-        return [];
-      }),
-      plateObstacles({ ...m, legs: [m] }, status).catch((e) => {
-        console.warn(e);
-        osmErrors.push("Hindernisse/Bäume");
-        return {};
-      }),
-    ]);
-    const [elev] = await elevP;
+    const P = await plateData(mAll, m, (t) => loading(null, t));
     loading(false);
-    const P = {
-      header: {
-        callsign: m.cs,
-        sequence: cfg.plSequence || (mAll.legs.length > 1 ? autoSequence(mAll) : ""),
-        alternate: cfg.plAlternate,
-        lz: m.name,
-        grid: geo.toMgrs(m.tgt.lat, m.tgt.lon),
-        elev: `${Math.round(elev / FT)} ft`,
-        remarks: cfg.plRemarks,
-      },
-      tgt: m.tgt,
-      ip: m.ip,
-      courseTrue: m.courseTrue,
-      courseMag: m.courseMag,
-      depMag: m.depMag,
-      depTrue: m.depTrue,
-      eteSec: m.ete,
-      // weitere LZs (gleicher IP) zur Orientierung / Deconfliction
-      others: mAll.legs
-        .filter((l) => l !== m)
-        .map((l) => ({
-          lat: l.tgt.lat,
-          lon: l.tgt.lon,
-          name: l.name,
-          cs: l.cs,
-          depTrue: l.depTrue,
-          depMag: l.depMag,
-          courseTrue: l.courseTrue,
-          heli: l.heli,
-          chalk: chalkOf(mAll, l),
-        })),
-      heli: m.heli,
-      chalk: chalkOf(mAll, m),
-      goAround: cfg.plGoAround,
-      show: plShow(),
-      unit: UNIT(),
-      astro: plateAstro(m),
-      lzDiameter: Math.max(10, cfg.plDiameter || 60),
-      obstacles: {
-        buildings: fps || [],
-        lzTrees: ob.lzTrees || [],
-        towers: ob.towers || [],
-        points: ob.points || [],
-        spans: ob.spans || [],
-        wires: ob.wires || [],
-      },
-    };
     $("plateDlg").showModal();
     pauseRendering(true);
-    // Luftbild-Kacheln von Google oder vom eigenen WMS (Einfarbige Sperrbilder gelten bei Google als Fehlschlag)
-    const note = (d, msg) => {
-      if (d.errors.length < 3 && !d.errors.includes(msg)) d.errors.push(msg);
-    };
-    P.tileSource = async (x, y, z, d) => {
-      const g = P.useWms
-        ? await wmsTile(x, y, z, (msg) => note(d, `WMS: ${msg}`))
-        : await googleTile(x, y, z, (msg) => note(d, `Google: ${msg}`));
-      d.google[g ? "ok" : "fail"]++;
-      return g;
-    };
-    if (globe.show) P.capture = captureGlobe;
+    plateSources(P);
     await applyPlateMap(P);
     lastPlate = P;
     $("plMapDlg").value = cfg.plMap;
@@ -1871,6 +1960,95 @@ function plateDataUrl() {
   }
 }
 
+/** Flugwege (Anflug + Abflug) aller Anflüge abtasten; all = alle Punkte hintereinander */
+function buildPaths(legs) {
+  const ds = clamp(Math.max(...legs.map((l) => l.length)) / 1500, 15, 60);
+  const segs = [];
+  for (const leg of legs) {
+    leg.path = makePath([leg.pathStart, leg.ip, leg.tgt], ds, turnRadius(leg.gs));
+    leg.dep = makePath([leg.tgt, leg.depEnd], ds);
+    leg.path.pts[leg.path.pts.length - 1].lz = true;
+    segs.push(leg.path.pts, leg.dep.pts.slice(1));
+  }
+  return { ds, all: segs.flat() };
+}
+/** Höhen aus der gemeinsamen Abtastung der Reihe nach je Teilstrecke entnehmen */
+function slicer({ ground, obstacles, kinds }) {
+  let off = 0;
+  return (len) => {
+    const sl = (a) => (a ? Array.from(a.slice(off, off + len)) : null);
+    const r = {
+      g: ground.slice(off, off + len),
+      o: obstacles.slice(off, off + len),
+      k: { bld: sl(kinds.bld), tree: sl(kinds.tree), mast: sl(kinds.mast), wire: sl(kinds.wire) },
+    };
+    off += len;
+    return r;
+  };
+}
+
+/** Flugbahn eines Anflugs aus den Bodenprofilen A (Anflug) und Dp (Abflug); ohne 3D-Szene nutzbar */
+function computeFlight(leg, A, Dp, ds) {
+  const gTGT = A.g[A.g.length - 1];
+  // Bodenreferenz Anflug; die LZ selbst gilt als hindernisfrei.
+  // Anflughöhe gilt über Grund; Bäume, Wald, Gebäude und Leitungen werden nur mit
+  // OBST_OVER (ca. 10 ft) Abstand überflogen statt mit der vollen Anflughöhe.
+  // (+1 m: die Glättung darf das Profil um bis zu 1 m unterschreiten)
+  const over = (g, o) => Math.max(g, o + OBST_OVER + 1 - leg.agl);
+  const raw = Float64Array.from(A.g.map((g, i) => over(g, A.o[i])));
+  raw[raw.length - 1] = gTGT;
+  let G = smoothGroundProfile(raw, ds, leg.gs);
+  let level = null,
+    levelExcess = 0;
+  if (cfg.profileMode === "level") {
+    // Konstante Höhe über der LZ; über höherem Gelände nie tiefer als die Anflughöhe über Grund
+    const lp = levelProfile(G, gTGT, leg.agl, leg.agl);
+    G = lp.G;
+    level = lp.level;
+    levelExcess = lp.maxExcess;
+  }
+  // Abflug: geländefolgend ab der LZ
+  const rawD = Float64Array.from([gTGT, ...Dp.g.map((g, i) => Math.max(g, Dp.o[i]))]);
+  const Gd = smoothGroundProfile(Float64Array.from([gTGT, ...Dp.g.map((g, i) => over(g, Dp.o[i]))]), ds, leg.gs);
+  const params = {
+    path: leg.path,
+    sIP: leg.leadIn,
+    gs: leg.gs,
+    agl: leg.agl,
+    decelDist: leg.decel,
+    hoverH: leg.hoverH,
+    hoverStay: leg.hoverStay,
+    hoverTime: 3,
+    descentRate: leg.descRate,
+    profile: { ds, G },
+    groundTime: leg.ground,
+    dep: leg.dep,
+    depProfile: { ds, G: Gd },
+    obstProfile: { ds, H: Float64Array.from(A.g.map((g, i) => Math.max(g, A.o[i]))) },
+    depObst: { ds, H: rawD },
+    gTGT,
+  };
+  const traj = buildTrajectory(params);
+  // Seitenansicht: Strecke s (m ab Start), Gelände und Hindernisoberkanten je Art
+  const prof = {
+    s: [...leg.path.pts.map((p) => p.s), ...leg.dep.pts.slice(1).map((p) => leg.path.length + p.s)],
+    g: [...A.g, ...Dp.g],
+    k: Object.fromEntries(
+      Object.keys(A.k).map((key) => [key, A.k[key] && Dp.k[key] ? [...A.k[key], ...Dp.k[key]] : null]),
+    ),
+  };
+  const losArg = { prof, traj, gTGT, D: leg.path.length, clearR: (cfg.plDiameter || 60) / 2 };
+  return { leg, params, traj, gTGT, prof, level, levelExcess, losArg, vis: lzVisibility(losArg) };
+}
+
+/** „ab 1,24 NM (0:55 vor der LZ)“ */
+function sightText(vis) {
+  if (!vis) return "—";
+  if (vis.always) return "ab IP durchgehend sichtbar";
+  if (!vis.from) return "aus dem Anflug nicht sichtbar";
+  return `ab ${(vis.from.dist / UNIT().f).toFixed(2).replace(".", ",")} ${UNIT().lbl} (${geo.fmtTime(vis.from.t)} vor der LZ)`;
+}
+
 async function startMission() {
   saveInputs();
   mission = computeMission();
@@ -1890,30 +2068,12 @@ async function startMission() {
     const objs = await setupFleet(m.legs);
 
     // Flugwege aller Luftfahrzeuge (Anflug mit Kurve am IP + Abflug) und Bodenprofile in einem Durchgang
-    const ds = clamp(Math.max(...m.legs.map((l) => l.length)) / 1500, 15, 60);
-    const segs = [];
-    for (const leg of m.legs) {
-      leg.path = makePath([leg.pathStart, leg.ip, leg.tgt], ds, turnRadius(leg.gs));
-      leg.dep = makePath([leg.tgt, leg.depEnd], ds);
-      leg.path.pts[leg.path.pts.length - 1].lz = true;
-      segs.push(leg.path.pts, leg.dep.pts.slice(1));
-    }
-    const all = segs.flat();
+    const { ds, all } = buildPaths(m.legs);
     osmErrors = [];
     const { ground, obstacles, N, kinds } = await sampleGroundForMission(m, all, (t) => loading(null, t));
     sim.geoidN = N;
     loading(null, "Flugbahnen werden berechnet …");
-    let off = 0;
-    const take = (len) => {
-      const sl = (a) => (a ? Array.from(a.slice(off, off + len)) : null);
-      const r = {
-        g: ground.slice(off, off + len),
-        o: obstacles.slice(off, off + len),
-        k: { bld: sl(kinds.bld), tree: sl(kinds.tree), mast: sl(kinds.mast), wire: sl(kinds.wire) },
-      };
-      off += len;
-      return r;
-    };
+    const take = slicer({ ground, obstacles, kinds });
     let levelWarn = "";
     await hideAllAircraft();
     labelColl.removeAll();
@@ -1921,58 +2081,18 @@ async function startMission() {
     sim.fleet = m.legs.map((leg, k) => {
       const A = take(leg.path.pts.length);
       const Dp = take(leg.dep.pts.length - 1);
-      const gTGT = A.g[A.g.length - 1];
-      // Bodenreferenz Anflug; die LZ selbst gilt als hindernisfrei.
-      // Anflughöhe gilt über Grund; Bäume, Wald, Gebäude und Leitungen werden nur mit
-      // OBST_OVER (ca. 10 ft) Abstand überflogen statt mit der vollen Anflughöhe.
-      // (+1 m: die Glättung darf das Profil um bis zu 1 m unterschreiten)
-      const over = (g, o) => Math.max(g, o + OBST_OVER + 1 - leg.agl);
-      const raw = Float64Array.from(A.g.map((g, i) => over(g, A.o[i])));
-      raw[raw.length - 1] = gTGT;
-      let G = smoothGroundProfile(raw, ds, leg.gs);
-      if (cfg.profileMode === "level") {
-        // Konstante Höhe über der LZ; über höherem Gelände nie tiefer als die Anflughöhe über Grund
-        const lp = levelProfile(G, gTGT, leg.agl, leg.agl);
-        G = lp.G;
-        if (lp.maxExcess > 1 && leg.i === m.ownIdx)
-          levelWarn = `⚠ Gelände/Hindernisse auf der Route: Höhe ${Math.round((lp.level - N) / FT)} ft MSL lokal um bis zu ${Math.round(lp.maxExcess / FT)} ft angehoben (Mindesthöhe ${Math.round(leg.agl / FT)} ft über Grund)`;
-      }
-      // Abflug: geländefolgend ab der LZ
-      const rawD = Float64Array.from([gTGT, ...Dp.g.map((g, i) => Math.max(g, Dp.o[i]))]);
-      const Gd = smoothGroundProfile(Float64Array.from([gTGT, ...Dp.g.map((g, i) => over(g, Dp.o[i]))]), ds, leg.gs);
-      const params = {
-        path: leg.path,
-        sIP: leg.leadIn,
-        gs: leg.gs,
-        agl: leg.agl,
-        decelDist: leg.decel,
-        hoverH: leg.hoverH,
-        hoverStay: leg.hoverStay,
-        hoverTime: 3,
-        descentRate: leg.descRate,
-        profile: { ds, G },
-        groundTime: leg.ground,
-        dep: leg.dep,
-        depProfile: { ds, G: Gd },
-        obstProfile: { ds, H: Float64Array.from(A.g.map((g, i) => Math.max(g, A.o[i]))) },
-        depObst: { ds, H: rawD },
-        gTGT,
-      };
-      const traj = buildTrajectory(params);
+      const fl = computeFlight(leg, A, Dp, ds);
+      const { params, traj, gTGT, prof, vis } = fl;
+      if (fl.levelExcess > 1 && leg.i === m.ownIdx)
+        levelWarn = `⚠ Gelände/Hindernisse auf der Route: Höhe ${Math.round((fl.level - N) / FT)} ft MSL lokal um bis zu ${Math.round(fl.levelExcess / FT)} ft angehoben (Mindesthöhe ${Math.round(leg.agl / FT)} ft über Grund)`;
       const obj = objs[k];
       return {
         leg,
         obj,
         traj,
         osArrow: makeOvershootArrow(leg, Dp.g, gTGT, ds),
-        // Seitenansicht: Strecke s (m ab Start), Gelände und Hindernisoberkanten je Art
-        prof: {
-          s: [...leg.path.pts.map((p) => p.s), ...leg.dep.pts.slice(1).map((p) => leg.path.length + p.s)],
-          g: [...A.g, ...Dp.g],
-          k: Object.fromEntries(
-            Object.keys(A.k).map((key) => [key, A.k[key] && Dp.k[key] ? [...A.k[key], ...Dp.k[key]] : null]),
-          ),
-        },
+        prof, // Seitenansicht
+        vis, // Sicht auf die LZ
         own: leg.i === m.ownIdx,
         gTGT,
         gTGT0: gTGT,
@@ -2023,7 +2143,8 @@ async function startMission() {
     loading(false);
     closePanel();
     setPlaying(true);
-    const info = `${heli.def.name}${m.cs ? " " + m.cs : ""}: Anflug ${geo.fmtCourse(m.courseMag)}°M, ${(m.dist / UNIT().f).toFixed(1)} ${UNIT().lbl}, ${Math.round(m.agl / FT)} ft AGL, ${Math.round(m.gs / KT)} kt`;
+    const sight = `LZ in Sicht: ${sightText(sim.ownAc.vis)}`;
+    const info = `${heli.def.name}${m.cs ? " " + m.cs : ""}: Anflug ${geo.fmtCourse(m.courseMag)}°M, ${(m.dist / UNIT().f).toFixed(1)} ${UNIT().lbl}, ${Math.round(m.agl / FT)} ft AGL, ${Math.round(m.gs / KT)} kt\n${sight}`;
     const sep = trafficSummary();
     if (osmErrors.length)
       toast(
@@ -2162,39 +2283,39 @@ const SEP_RED = 50,
 
 /** Für jedes andere Luftfahrzeug: geringster Abstand zum eigenen und Annäherung an die eigene LZ */
 function analyzeTraffic() {
-  const own = sim.ownAc;
+  for (const ac of sim.fleet) if (!ac.own) ac.sep = separation(sim.ownAc, ac);
+}
+/** geringster Abstand zweier Luftfahrzeuge im Ablauf und nahe der LZ des ersten */
+function separation(own, ac) {
   const kx = Math.cos(own.leg.tgt.lat * DEG) * 111320;
-  for (const ac of sim.fleet) {
-    if (ac.own) continue;
-    let min = Infinity,
-      tMin = 0,
-      lzMin = Infinity,
-      tLz = 0;
-    const T = Math.min(own.tEnd, ac.tEnd);
-    for (let t = 0; t <= T; t += 0.5) {
-      const a = own.traj.sample(t, own.gTGT),
-        b = ac.traj.sample(t, ac.gTGT);
-      const dx = (b.lon - a.lon) * kx,
-        dy = (b.lat - a.lat) * 111320;
-      // am Boden oder gemeinsam in Reihe auf dem Weg zum IP (geplanter Abstand) zählt nicht als Konflikt
-      if (!(a.onGround && b.onGround) && !(a.phaseIndex === 0 && b.phaseIndex === 0)) {
-        const d = Math.hypot(dx, dy, b.alt - a.alt);
-        if (d < min) {
-          min = d;
-          tMin = t;
-        }
-      }
-      // fremdes Luftfahrzeug nahe der eigenen LZ, während man selbst anfliegt, steht oder abhebt
-      if (a.phaseIndex >= 2 && a.phaseIndex <= 7 && !b.onGround) {
-        const h = Math.hypot((b.lon - own.leg.tgt.lon) * kx, (b.lat - own.leg.tgt.lat) * 111320);
-        if (h < lzMin) {
-          lzMin = h;
-          tLz = t;
-        }
+  let min = Infinity,
+    tMin = 0,
+    lzMin = Infinity,
+    tLz = 0;
+  const T = Math.min(own.tEnd, ac.tEnd);
+  for (let t = 0; t <= T; t += 0.5) {
+    const a = own.traj.sample(t, own.gTGT),
+      b = ac.traj.sample(t, ac.gTGT);
+    const dx = (b.lon - a.lon) * kx,
+      dy = (b.lat - a.lat) * 111320;
+    // am Boden oder gemeinsam in Reihe auf dem Weg zum IP (geplanter Abstand) zählt nicht als Konflikt
+    if (!(a.onGround && b.onGround) && !(a.phaseIndex === 0 && b.phaseIndex === 0)) {
+      const d = Math.hypot(dx, dy, b.alt - a.alt);
+      if (d < min) {
+        min = d;
+        tMin = t;
       }
     }
-    ac.sep = { min, tMin, lzMin, tLz };
+    // fremdes Luftfahrzeug nahe der eigenen LZ, während man selbst anfliegt, steht oder abhebt
+    if (a.phaseIndex >= 2 && a.phaseIndex <= 7 && !b.onGround) {
+      const h = Math.hypot((b.lon - own.leg.tgt.lon) * kx, (b.lat - own.leg.tgt.lat) * 111320);
+      if (h < lzMin) {
+        lzMin = h;
+        tLz = t;
+      }
+    }
   }
+  return { min, tMin, lzMin, tLz };
 }
 
 const fmtDist = (m) => (m < 1000 ? `${Math.round(m)} m` : `${(m / UNIT().f).toFixed(2)} ${UNIT().lbl}`);
@@ -2290,6 +2411,7 @@ function buildTimelineMarks() {
     t <= sim.total ? `<i class="${cls}" style="left:${((t / sim.total) * 100).toFixed(2)}%" data-l="${l}"></i>` : "";
   el.innerHTML =
     (tr.times.ip > 0.5 ? mk(tr.times.ip, "IP") : "") +
+    (sim.focusAc?.vis?.from && !sim.focusAc.vis.always ? mk(sim.focusAc.vis.from.tAbs, "SICHT") : "") +
     mk(tr.times.decel, "DEC", "dec") +
     mk(tr.times.landed, "LDG", "dec") +
     (isFinite(tr.times.liftoff) ? mk(tr.times.liftoff, "DEP") : "") +
@@ -2786,7 +2908,8 @@ function updateTelemetry(st) {
 const profView = new ProfileView($("profileCanvas"));
 $("pfLegend").innerHTML =
   PROFILE_LEGEND.map(([c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join("") +
-  `<span><i style="background:#42e3a0"></i>Flugweg</span>`;
+  `<span><i style="background:#42e3a0"></i>Flugweg</span>` +
+  `<span title="Balken unter dem Profil: Sicht vom Cockpit auf die LZ (Gelände, Wald, Gebäude)"><i style="background:linear-gradient(90deg,${SIGHT_COLORS.off} 50%,${SIGHT_COLORS.on} 50%)"></i>LZ verdeckt/sichtbar</span>`;
 function setProfileAc(ac) {
   if (!ac?.prof) return;
   profView.setData(ac, { unit: UNIT(), N: sim.geoidN || 0, sIP: ac.leg.leadIn, D: ac.leg.path.length });
@@ -2837,9 +2960,12 @@ function drawProfile() {
   const { clr, kind } = profileClearance(ac, st);
   const cs = escapeHtml(ac.leg.cs || ac.leg.name);
   const onGround = st.onGround || st.agl < 1;
+  const tm = ac.traj.times;
+  const see = ac.vis?.at && st.t >= tm.ip && st.t < tm.hover ? ac.vis.at(st.t) : null;
+  const seeTxt = see == null ? "" : ` · <span class="${see ? "see" : "warn"}">LZ ${see ? "sichtbar" : "verdeckt"}</span>`;
   $("pfInfo").innerHTML = onGround
     ? `${cs} · am Boden`
-    : `${cs} · ${Math.round((st.alt - (sim.geoidN || 0)) / FT)} ft MSL · ${kind === "Gelände" ? "über Grund" : "über " + kind} <span class="${clr < 10 * FT + 1 && kind !== "Gelände" ? "warn" : ""}">${Math.round(clr / FT)} ft</span>`;
+    : `${cs} · ${Math.round((st.alt - (sim.geoidN || 0)) / FT)} ft MSL · ${kind === "Gelände" ? "über Grund" : "über " + kind} <span class="${clr < 10 * FT + 1 && kind !== "Gelände" ? "warn" : ""}">${Math.round(clr / FT)} ft</span>${seeTxt}`;
 }
 scene.postRender.addEventListener(() => {
   if (sim.traj && cfg.profileShow && sim.frame % 3 === 0) drawProfile();
@@ -3654,7 +3780,7 @@ $("platePptx").addEventListener("click", async () => {
   const b = $("platePptx");
   b.disabled = true;
   try {
-    const { exportPlatePptx } = await import("./pptx.js?v=43");
+    const { exportPlatePptx } = await import("./pptx.js?v=44");
     await exportPlatePptx(lastVector, plateName);
   } catch (e) {
     console.error(e);
@@ -3681,6 +3807,460 @@ $("platePrint").addEventListener("click", () => {
     setTimeout(() => fr.remove(), 60000);
   };
 });
+// ---------------------------------------------------------------------------
+// LZ-Prüfung: Hangneigung, Platz, Hindernisse, freie Sektoren, Sicht auf die LZ
+// ---------------------------------------------------------------------------
+
+const heliNameOf = (leg) => HELI_NAMES[leg.heli] || leg.heli;
+const lzOptOf = (leg) => ({ courseTrue: leg.courseTrue, depTrue: leg.depTrue, variation: leg.variation, heliName: heliNameOf(leg) });
+const lzAnalysisOf = async (leg, status) =>
+  analyzeLz({
+    tgt: leg.tgt,
+    D: Math.max(10, cfg.plDiameter || 60),
+    len: HELI_LEN[leg.heli] || 27,
+    courseTrue: leg.courseTrue,
+    depTrue: leg.depTrue,
+    obstacles: await obstacles2d(leg, status),
+    sample: (pts) => sampleTerrainBest(pts).then((r) => r.ground),
+  });
+
+/** Sicht auf die LZ in Worten, mit Vergleich bei 100 ft mehr Höhe */
+function sightAssess(fl) {
+  const v = fl.vis;
+  let text = sightText(v) + (v.by && v.from ? ` · davor verdeckt durch ${v.by}` : "");
+  if (v.glimpse) text += ` · kurz sichtbar schon ab ${(v.glimpse.dist / UNIT().f).toFixed(2).replace(".", ",")} ${UNIT().lbl}`;
+  if (!v.always) {
+    const hi = lzVisibility({ ...fl.losArg, extra: 100 * FT });
+    text += ` · 100 ft höher: ${sightText(hi)}`;
+  }
+  const t = v.always ? Infinity : v.from ? v.from.t : 0;
+  return { level: t >= 30 ? "good" : t >= 15 ? "warn" : "bad", text };
+}
+
+let lzChkSeq = 0;
+let lzChk = null; // { leg, a, opt, fl }
+async function openLzCheck(i) {
+  const seq = ++lzChkSeq;
+  saveInputs();
+  const mAll = computeMission();
+  const leg = mAll.legs.find((l) => l.i === i);
+  if (!leg) return toast(mAll.error || "Koordinate der LZ und IP prüfen.", true);
+  const dlg = $("lzChkDlg");
+  $("lzChkSel").innerHTML = mAll.legs
+    .map((l) => `<option value="${l.i}">${l.i + 1} · ${escapeHtml(l.name)}${l.cs ? " · " + escapeHtml(l.cs) : ""}</option>`)
+    .join("");
+  $("lzChkSel").value = String(i);
+  if (!dlg.open) dlg.showModal();
+  $("lzChkDia").value = cfg.plDiameter;
+  $("lzChkBody").classList.add("busy");
+  const status = (t) => seq === lzChkSeq && ($("lzChkStatus").textContent = t);
+  status("OSM-Hindernisse und Gelände werden geladen …");
+  osmErrors = [];
+  try {
+    const a = await lzAnalysisOf(leg, status);
+    if (seq !== lzChkSeq) return;
+    lzChk = { leg, a, opt: lzOptOf(leg), fl: null };
+    renderLzCheck();
+    status("Sicht aus dem Anflug wird berechnet …");
+    const [fl] = await planFlights({ ...leg, legs: [leg] }, status);
+    if (seq !== lzChkSeq) return;
+    lzChk.fl = fl;
+    renderLzCheck();
+    status(osmErrors.length ? `⚠ Nicht geladen: ${[...new Set(osmErrors)].join(", ")} – Ergebnis unvollständig` : "");
+  } catch (e) {
+    console.error(e);
+    status("⚠ " + (e.message || e));
+  } finally {
+    if (seq === lzChkSeq) $("lzChkBody").classList.remove("busy");
+  }
+}
+function renderLzCheck() {
+  if (!lzChk || !$("lzChkDlg").open) return;
+  const { leg, a, opt, fl } = lzChk;
+  const fitCanvas = (c, h) => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = c.clientWidth;
+    c.width = Math.round(w * dpr);
+    c.height = Math.round((h ?? w) * dpr);
+    const g = c.getContext("2d");
+    g.scale(dpr, dpr);
+    return [g, w, h ?? w];
+  };
+  {
+    const [g, w] = fitCanvas($("lzChkRose"));
+    drawRose(g, 0, 0, w, a, opt);
+  }
+  const items = assessLz(a, opt);
+  if (fl) items.push({ ...sightAssess(fl), title: "LZ in Sicht" });
+  const ic = { good: "✓", warn: "!", bad: "✕", info: "i" };
+  $("lzChkList").innerHTML = items
+    .map((x) => `<li class="${x.level}"><i>${ic[x.level]}</i><div><b>${escapeHtml(x.title)}</b><span>${escapeHtml(x.text)}</span></div></li>`)
+    .join("");
+  $("lzChkProf").hidden = !fl;
+  if (fl) {
+    const [g, w, h] = fitCanvas($("lzChkProf"), 170);
+    paintProfile(g, fl, { unit: UNIT(), N: fl.N, sIP: leg.leadIn, D: leg.path.length }, w, h);
+  }
+}
+$("lzChkSel").addEventListener("change", (e) => openLzCheck(+e.target.value));
+$("lzChkDia").addEventListener("change", (e) => {
+  const v = parseFloat(e.target.value);
+  if (!isFinite(v)) return;
+  cfg.plDiameter = $("plDiameter").value = clamp(v, 10, 400);
+  openLzCheck(+$("lzChkSel").value);
+});
+$("lzChkClose").addEventListener("click", () => $("lzChkDlg").close());
+$("lzChkDlg").addEventListener("close", () => {
+  lzChkSeq++;
+  lzChk = null;
+});
+window.addEventListener("resize", renderLzCheck);
+
+// ---------------------------------------------------------------------------
+// Briefing-Paket: Übersicht, Plates und LZ-Blätter aller Anflüge als PDF
+// ---------------------------------------------------------------------------
+
+let brPages = []; // { title, jpeg, w, h, url }
+let brCancel = false;
+function clearBriefing() {
+  brPages.forEach((p) => URL.revokeObjectURL(p.url));
+  brPages = [];
+  $("brPages").innerHTML = "";
+}
+async function makeBriefing() {
+  saveInputs();
+  const mAll = computeMission();
+  if (!mAll.ok) return toast(mAll.error || "Eingaben prüfen", true);
+  $("briefBtn").disabled = true;
+  brCancel = false;
+  $("loadCancel").hidden = false;
+  const step = (t) => {
+    if (brCancel) throw new DOMException("", "AbortError");
+    loading(null, t);
+  };
+  const say = (t) => !brCancel && loading(null, t);
+  osmErrors = [];
+  clearBriefing();
+  let mapFail = 0;
+  try {
+    loading("Briefing-Paket wird erstellt", "Flugwege werden berechnet …");
+    if (data.source !== cfg.source) await setupData();
+    const { overviewPage, lzPage, toJpeg } = await import("./briefing.js?v=44");
+    const flights = await planFlights(mAll, say);
+    for (const f of flights)
+      f.tEnd = isFinite(f.traj.times.liftoff) ? Math.min(f.traj.total, f.traj.times.liftoff + AC_LINGER) : f.traj.total;
+    // Reihenfolge am IP; Uhrzeiten aus den berechneten Flugbahnen
+    const order = ipOrder(mAll).map((l) => flights.find((f) => f.leg === l));
+    const own = flights.find((f) => f.leg.i === mAll.ownIdx);
+    const clock0 = approachRefDate().getTime() - (cfg.apRef === "lz" ? own.traj.times.landed : own.traj.times.ip) * 1000;
+    const clk = (t) => fmtClock(new Date(clock0 + t * 1000), cfg.apTz, true);
+    const lz = new Map();
+    for (const f of order) {
+      step(`LZ-Prüfung ${f.leg.name} …`);
+      lz.set(
+        f,
+        await lzAnalysisOf(f.leg, say).catch((e) => {
+          console.warn("LZ-Prüfung", e);
+          return null;
+        }),
+      );
+    }
+    const title = (cfg.missionName || "").trim() || "Anflugplanung";
+    const d0 = new Date(clock0 + own.traj.times.landed * 1000);
+    const dateTxt = cfg.apTz === "utc" ? d0.toISOString().slice(0, 10) : `${d0.getFullYear()}-${pad2(d0.getMonth() + 1)}-${pad2(d0.getDate())}`;
+    const foot = "IP2TGT – Trainings- und Visualisierungswerkzeug, nicht für reale Einsatzplanung · Hindernisse: © OpenStreetMap (unvollständig, Höhen teils geschätzt)";
+    const add = async (name, c) => {
+      const p = await toJpeg(c);
+      brPages.push({ title: name, jpeg: p.jpeg, w: p.w, h: p.h, url: URL.createObjectURL(p.blob) });
+    };
+
+    // ---- Seite 1: Übersicht ----
+    const kx = Math.cos(mAll.ip.lat * DEG) * 111320;
+    const worst = (a) => (!a ? null : ["bad", "warn", "good"].find((l) => [a.slope.level, a.size.level, a.approach.level, a.departure.level].includes(l)));
+    const notes = [];
+    for (const f of order) {
+      const a = lz.get(f);
+      const who = f.leg.cs || f.leg.name;
+      if (!a) notes.push({ level: "warn", text: `${who}: LZ-Prüfung nicht verfügbar (Geländedaten)` });
+      else
+        for (const it of assessLz(a, lzOptOf(f.leg)))
+          if (it.level === "bad" || it.level === "warn") notes.push({ level: it.level, text: `${who}: ${it.title}${it.title === "Nächstes Hindernis" ? ` ${it.text}` : ""}` });
+      const s = sightAssess(f);
+      if (s.level !== "good") notes.push({ level: s.level, text: `${who}: LZ in Sicht ${sightText(f.vis)}` });
+    }
+    let sepMin = null;
+    order.forEach((a, i) =>
+      order.slice(i + 1).forEach((b) => {
+        const x = separation(a, b);
+        if (!sepMin || x.min < sepMin.min) sepMin = { ...x, a, b };
+      }),
+    );
+    if (sepMin && isFinite(sepMin.min))
+      notes.unshift({
+        level: sepMin.min < SEP_RED ? "bad" : sepMin.min < SEP_AMBER ? "warn" : "good",
+        text: `Geringster Abstand: ${fmtDist(sepMin.min)} zwischen ${sepMin.a.leg.cs || sepMin.a.leg.name} und ${sepMin.b.leg.cs || sepMin.b.leg.name} um ${clk(sepMin.tMin)}`,
+      });
+    if (osmErrors.length) notes.unshift({ level: "bad", text: `Nicht geladen: ${[...new Set(osmErrors)].join(", ")} – Hindernisangaben unvollständig` });
+    notes.sort((x, y) => ["bad", "warn", "good"].indexOf(x.level) - ["bad", "warn", "good"].indexOf(y.level));
+    if (cfg.plRemarks) notes.push({ level: "info", text: `Remarks: ${cfg.plRemarks}` });
+    for (const l of plateAstro(mAll).slice(1)) notes.push({ level: l.startsWith("!") ? "warn" : "info", text: l.replace(/^!/, "") });
+    step("Übersicht wird gezeichnet …");
+    await add(
+      "Übersicht",
+      overviewPage({
+        title: `BRIEFING · ${title}`,
+        sub: `${dateTxt} · Zeiten ${cfg.apTz === "utc" ? "UTC (Z)" : "Ortszeit"}`,
+        foot,
+        meta: [
+          ["IP", geo.toMgrs(mAll.ip.lat, mAll.ip.lon)],
+          ["Landung eigene", clk(own.traj.times.landed)],
+          ["Anflughöhe", `${Math.round(mAll.agl / FT)} ft ${cfg.profileMode === "level" ? "über LZ" : "AGL"}`],
+          ["Ground Speed", `${Math.round(mAll.gs / KT)} kt`],
+          ["Alternate LZ", cfg.plAlternate || "—"],
+        ],
+        cols: [["#", 3], ["Callsign", 10], ["Muster", 7], ["LZ", 11], ["Grid", 16], ["Kurs", 6], ["Distanz", 8], ["IP", 9], ["LZ", 9], ["Ground", 7], ["Abflug", 9], ["OS HDG", 6], ["LZ-Prüfung", 10], ["Sicht ab", 9]],
+        rows: order.map((f, k) => {
+          const l = f.leg,
+            t = f.traj.times,
+            w = worst(lz.get(f));
+          return [
+            String(k + 1),
+            l.cs || "—",
+            heliNameOf(l),
+            l.name,
+            geo.toMgrs(l.tgt.lat, l.tgt.lon),
+            `${geo.fmtCourse(l.courseMag)}°`,
+            `${(l.dist / UNIT().f).toFixed(2).replace(".", ",")} ${UNIT().lbl}`,
+            clk(t.ip),
+            clk(t.landed),
+            `${l.hoverStay ? "HOV " : ""}${Math.round(l.ground)} s`,
+            isFinite(t.liftoff) ? clk(t.liftoff) : "—",
+            `${geo.fmtCourse(l.depMag)}°`,
+            w ? { level: w, text: { good: "frei", warn: "prüfen", bad: "kritisch" }[w] } : "—",
+            f.vis.always ? "IP" : f.vis.from ? `${(f.vis.from.dist / UNIT().f).toFixed(2).replace(".", ",")} ${UNIT().lbl}` : "—",
+          ];
+        }),
+        rowColors: order.map((f) => f.leg.color),
+        sketch: {
+          legs: order.map((f) => ({
+            x: (f.leg.tgt.lon - mAll.ip.lon) * kx,
+            y: (f.leg.tgt.lat - mAll.ip.lat) * 111320,
+            color: f.leg.color,
+            label: `${f.leg.cs ? f.leg.cs + " · " : ""}${f.leg.name}`,
+            dep: f.leg.depTrue,
+          })),
+        },
+        notes,
+      }),
+    );
+
+    // ---- je Anflug: Plate und LZ-Blatt ----
+    pauseRendering(true);
+    const cv = document.createElement("canvas");
+    for (const [k, f] of order.entries()) {
+      const l = f.leg;
+      const who = l.cs || l.name;
+      step(`Approach Plate ${who} (${k + 1}/${order.length}) …`);
+      const P = await plateData(mAll, l, say);
+      plateSources(P);
+      await applyPlateMap(P);
+      const res = await renderPlate(cv, P, (t) => say(`${who} (${k + 1}/${order.length}): ${t}`));
+      if (res.cancelled) throw new Error("Approach Plate wurde unterbrochen");
+      if (!res.tilesOk) mapFail++;
+      await add(`Plate ${who}`, cv);
+      step(`LZ-Blatt ${who} …`);
+      await add(
+        `LZ-Blatt ${who}`,
+        lzPage({
+          title: `${l.name}${l.cs ? " · " + l.cs : ""} · ${heliNameOf(l)}`,
+          sub: `${geo.toMgrs(l.tgt.lat, l.tgt.lon)} · Kurs ${geo.fmtCourse(l.courseMag)}°M`,
+          foot,
+          flight: f,
+          profOpt: { unit: UNIT(), N: f.N, sIP: l.leadIn, D: l.path.length },
+          lz: lz.get(f),
+          lzOpt: lzOptOf(l),
+          sight: sightAssess(f),
+        }),
+      );
+    }
+    loading(false);
+    $("brPages").innerHTML = brPages
+      .map(
+        (p, i) =>
+          `<label class="br-page"><img src="${p.url}" alt="${escapeHtml(p.title)}" /><span><input type="checkbox" data-i="${i}" checked /> ${i + 1} · ${escapeHtml(p.title)}</span></label>`,
+      )
+      .join("");
+    $("brStatus").textContent = [
+      osmErrors.length ? `⚠ Nicht geladen: ${[...new Set(osmErrors)].join(", ")}` : "",
+      mapFail ? `⚠ Kartenkacheln bei ${mapFail} Plate(s) nicht erreichbar` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    syncBriefing();
+    $("briefDlg").showModal();
+  } catch (e) {
+    loading(false);
+    clearBriefing();
+    if (e?.name === "AbortError") toast("Briefing-Paket abgebrochen.");
+    else {
+      console.error(e);
+      toast("Briefing-Paket konnte nicht erstellt werden: " + (e.message || e), true, 8000);
+    }
+  } finally {
+    if (!$("plateDlg").open) pauseRendering(false);
+    $("loadCancel").hidden = true;
+    $("briefBtn").disabled = false;
+  }
+}
+function syncBriefing() {
+  const n = document.querySelectorAll("#brPages input:checked").length;
+  $("brPdf").disabled = !n;
+  $("brPdf").textContent = `⬇ PDF (${n} Seite${n === 1 ? "" : "n"})`;
+}
+$("brPages").addEventListener("change", syncBriefing);
+$("briefBtn").addEventListener("click", makeBriefing);
+$("loadCancel").addEventListener("click", () => (brCancel = true));
+$("brClose").addEventListener("click", () => $("briefDlg").close());
+$("briefDlg").addEventListener("close", clearBriefing);
+$("brPdf").addEventListener("click", async () => {
+  const sel = [...document.querySelectorAll("#brPages input:checked")].map((c) => brPages[+c.dataset.i]);
+  if (!sel.length) return;
+  const { makePdf } = await import("./pdf.js?v=44");
+  const name = (cfg.missionName || "").trim() || "Anflugplanung";
+  saveBlob(makePdf(sel, `Briefing ${name}`), `Briefing_${fileName(name)}.pdf`);
+});
+
+const UML = { ä: "ae", ö: "oe", ü: "ue", Ä: "Ae", Ö: "Oe", Ü: "Ue", ß: "ss" };
+const fileName = (s) => s.replace(/[äöüÄÖÜß]/g, (c) => UML[c]).replace(/[^A-Za-z0-9-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "Mission";
+function saveBlob(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+// ---------------------------------------------------------------------------
+// Missionen speichern, laden, als Datei weitergeben (nur lokal, kein Server)
+// ---------------------------------------------------------------------------
+
+const missionData = () => {
+  saveInputs();
+  return sanitize(cfg);
+};
+/** entspricht die aktuelle Planung einer gespeicherten Mission? */
+const isSaved = () => {
+  try {
+    const cur = JSON.stringify(missionData());
+    return listMissions().some((x) => JSON.stringify(x.data) === cur);
+  } catch {
+    return true; // nichts Sinnvolles eingegeben
+  }
+};
+function renderMissions() {
+  const list = listMissions();
+  $("misCount").textContent = list.length || "";
+  $("misExportAll").hidden = list.length < 2;
+  if (document.activeElement !== $("misName")) $("misName").value = cfg.missionName || "";
+  $("misList").innerHTML = list.length
+    ? list
+        .map((m) => {
+          const d = new Date(m.saved);
+          const n = m.data.lzs?.length || 0;
+          return `<div class="mis-row${m.name === cfg.missionName ? " on" : ""}" data-id="${escapeHtml(m.id)}">
+            <button type="button" class="mis-load" title="Diese Mission laden"><b>${escapeHtml(m.name)}</b><span>${n} LZ${n === 1 ? "" : "s"} · ${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}</span></button>
+            <button type="button" class="icon-btn sm mis-exp" title="Als Datei speichern" aria-label="Als Datei speichern">⬇</button>
+            <button type="button" class="icon-btn sm mis-del" title="Löschen" aria-label="Mission löschen">🗑</button>
+          </div>`;
+        })
+        .join("")
+    : `<span class="muted small">Noch keine Mission gespeichert.</span>`;
+}
+function applyMission(m) {
+  const d = sanitize(m.data);
+  // fehlende Felder (ältere Dateien) mit Standardwerten statt mit der bisherigen Planung füllen
+  const base = {};
+  for (const k of ["approachMode", "course", "courseRef", "dist", "distUnit", "agl", "gs", "decel", "leadIn", "descRate", "obstacles", "forestHeight", "profileMode", "ipSpacing", "plSequence", "plAlternate", "plDiameter", "plRemarks", "plGoAround", "apTz", "apRef"])
+    base[k] = DEFAULTS[k];
+  Object.assign(cfg, base, { ip: "" }, d, { missionName: m.name });
+  cfg.lzs = cfg.lzs.map((l) => newLz(l));
+  // ein alter Missions-Link in der Adresszeile würde beim Neuladen sonst wieder Vorrang haben
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  const val = { ipInput: "ip", courseInput: "course", distInput: "dist", decel: "decel", leadIn: "leadIn", descRate: "descRate", forestHeight: "forestHeight", agl: "agl", aglNum: "agl", gs: "gs", gsNum: "gs", apDate: "apDate", apTime: "apTime", plSequence: "plSequence", plAlternate: "plAlternate", plDiameter: "plDiameter", plRemarks: "plRemarks", plGoAround: "plGoAround", ipSpacing: "ipSpacing" };
+  applyUnitLabels();
+  for (const [id, k] of Object.entries(val)) $(id).value = cfg[k];
+  $("obstacles").checked = cfg.obstacles;
+  for (const k of ["approachMode", "courseRef", "profileMode", "apTz", "apRef"]) segSet[k](cfg[k]);
+  $("ipBlock").hidden = cfg.approachMode !== "ip";
+  $("courseBlock").hidden = cfg.approachMode !== "course";
+  applyProfileMode();
+  renderPlShow();
+  refreshLzCards();
+  saveCfg();
+  renderMissions();
+  renderAreaList();
+  if (mission?.ok) flyToOverview(mission);
+}
+$("misSave").addEventListener("click", () => {
+  const name = $("misName").value.trim();
+  if (!name) {
+    $("misName").focus();
+    return toast("Bitte einen Namen für die Mission eingeben.", true);
+  }
+  const old = listMissions().find((m) => m.name === name);
+  if (old && name !== cfg.missionName && !confirm(`„${name}“ ist schon vorhanden. Überschreiben?`)) return;
+  try {
+    saveMission(name, missionData());
+    cfg.missionName = name;
+    saveCfg();
+    renderMissions();
+    toast(`Mission „${name}“ gespeichert (nur in diesem Browser).`);
+  } catch (e) {
+    toast("Mission nicht gespeichert: " + (e.message || e), true, 7000);
+  }
+});
+$("misName").addEventListener("keydown", (e) => e.key === "Enter" && $("misSave").click());
+$("misList").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const m = listMissions().find((x) => x.id === b.closest(".mis-row").dataset.id);
+  if (!m) return renderMissions();
+  if (b.classList.contains("mis-exp")) return saveBlob(new Blob([exportText([m])], { type: "application/json" }), `IP2TGT_${fileName(m.name)}.json`);
+  if (b.classList.contains("mis-del")) {
+    if (!confirm(`Mission „${m.name}“ löschen?`)) return;
+    try {
+      deleteMission(m.id);
+    } catch (err) {
+      toast(err.message, true);
+    }
+    return renderMissions();
+  }
+  if (!isSaved() && !confirm(`Die aktuelle Planung ist nicht gespeichert und wird durch „${m.name}“ ersetzt. Fortfahren?`)) return;
+  applyMission(m);
+  toast(`Mission „${m.name}“ geladen.`);
+});
+$("misExportAll").addEventListener("click", () =>
+  saveBlob(new Blob([exportText(listMissions())], { type: "application/json" }), `IP2TGT_Missionen_${todayStr()}.json`),
+);
+$("misImport").addEventListener("click", () => $("misFile").click());
+$("misFile").addEventListener("change", async (e) => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  for (const f of files) {
+    try {
+      if (f.size > 2e6) throw new Error("Datei zu groß");
+      const added = importText(await f.text());
+      toast(`${added.length === 1 ? `Mission „${added[0].name}“` : `${added.length} Missionen`} importiert – zum Laden in der Liste antippen.`, false, 6000);
+    } catch (err) {
+      toast(`„${f.name}“ nicht importiert: ${err.message || err}`, true, 7000);
+    }
+  }
+  renderMissions();
+});
+renderMissions();
+
 $("previewBtn").addEventListener("click", () => {
   mission = computeMission();
   if (!mission.ok) return toast(mission.error, true);

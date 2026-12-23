@@ -2,6 +2,13 @@
 
 Alle Änderungen an IP2TGT. Die App zeigt nach einem Update einmalig die Neuerungen an; der vollständige Changelog ist in der App über die Versionsnummer oben im Planungspanel oder „📋 Changelog“ erreichbar.
 
+## v44 – LZ-Prüfung, Sicht auf die LZ, Missionen, Briefing-Paket (2026-12-23)
+
+- 🔍 LZ prüfen (in jeder LZ-Karte): Hangneigung und Hangrichtung, Platz für das Muster im LZ-Durchmesser, nächstes Hindernis, freie An- und Abflugsektoren als Rose sowie die günstigsten Kurse. Der LZ-Durchmesser lässt sich dort direkt ändern.
+- Sicht auf die LZ: berechnet, ab wo die LZ aus dem Cockpit durchgehend zu sehen ist und was sie davor verdeckt (Gelände, Wald, Gebäude) – im Höhenprofil als grün/roter Balken, auf der Zeitleiste als Marke „SICHT“ und in der LZ-Prüfung mit Vergleich bei 100 ft mehr Höhe.
+- 📁 Missionen speichern / laden (oben im Panel): Planungen unter einem Namen im Browser ablegen, als Datei exportieren und auf einem anderen PC importieren – ohne Server und ohne Link.
+- 📑 Briefing-Paket (PDF) (unten im Panel): Übersicht mit Zeiten, Reihenfolge und Hinweisen, dazu Approach Plate und LZ-Blatt (Höhenprofil, Sektoren, LZ-Prüfung) für jeden Anflug; einzelne Seiten abwählbar.
+
 ## v43 – Höhenprofil als Seitenansicht (2026-12-15)
 
 - Neu: Höhenprofil als Seitenansicht (⛰ Profil in der Steuerleiste, Taste G). Es zeigt Gelände, Hindernisse nach Art (Gebäude, Bäume/Wald, Masten/Türme, Leitungen), die geplante Flughöhe, IP, LZ und die aktuelle Position, dazu Höhe und Abstand über Grund bzw. Hindernis.

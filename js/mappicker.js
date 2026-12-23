@@ -1,7 +1,7 @@
 // 2D-Kartenauswahl für TGT und IP (Leaflet): Klicken, Marker ziehen, Ortssuche, eigene GPS-Position.
 
-import * as geo from "./geo.js?v=43";
-import { googleTile, wmsTile, wmsImgTile, wmsConfigured } from "./imagery.js?v=43";
+import * as geo from "./geo.js?v=44";
+import { googleTile, wmsTile, wmsImgTile, wmsConfigured } from "./imagery.js?v=44";
 
 const LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/";
 const $ = (id) => document.getElementById(id);
