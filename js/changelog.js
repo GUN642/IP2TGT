@@ -3,6 +3,14 @@
 
 export const CHANGELOG = [
   {
+    version: 45,
+    date: "2026-12-23",
+    title: "Briefing-Übersicht mit Luftbild",
+    items: [
+      "Briefing-Paket: Die Übersicht zeigt IP, Landezonen, Anflug- und Abflugwege jetzt auf dem <b>Satelliten-/Luftbild</b> (GIS-Portal bzw. Google) statt auf weißem Grund, mit Maßstab und Nordpfeil. Beschriftungen verdecken die Routen nicht mehr.",
+    ],
+  },
+  {
     version: 44,
     date: "2026-12-23",
     title: "LZ-Prüfung, Sicht auf die LZ, Missionen, Briefing-Paket",

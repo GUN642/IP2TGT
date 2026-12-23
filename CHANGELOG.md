@@ -2,6 +2,10 @@
 
 Alle Änderungen an IP2TGT. Die App zeigt nach einem Update einmalig die Neuerungen an; der vollständige Changelog ist in der App über die Versionsnummer oben im Planungspanel oder „📋 Changelog“ erreichbar.
 
+## v45 – Briefing-Übersicht mit Luftbild (2026-12-23)
+
+- Briefing-Paket: Die Übersicht zeigt IP, Landezonen, Anflug- und Abflugwege jetzt auf dem Satelliten-/Luftbild (GIS-Portal bzw. Google) statt auf weißem Grund, mit Maßstab und Nordpfeil. Beschriftungen verdecken die Routen nicht mehr.
+
 ## v44 – LZ-Prüfung, Sicht auf die LZ, Missionen, Briefing-Paket (2026-12-23)
 
 - 🔍 LZ prüfen (in jeder LZ-Karte): Hangneigung und Hangrichtung, Platz für das Muster im LZ-Durchmesser, nächstes Hindernis, freie An- und Abflugsektoren als Rose sowie die günstigsten Kurse. Der LZ-Durchmesser lässt sich dort direkt ändern.

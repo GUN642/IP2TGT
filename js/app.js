@@ -1,27 +1,27 @@
 // IP2TGT – Hauptanwendung: UI, Szenen-Setup, Kameras, Simulationsschleife.
 
-import * as geo from "./geo.js?v=44";
-import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=44";
-import { getHelicopterDef } from "./models.js?v=44";
-import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=44";
-import { VisualMode } from "./nvg.js?v=44";
-import { Hud } from "./hud.js?v=44";
-import { mountCockpit, moveCockpit } from "./cockpit.js?v=44";
-import { createCapture } from "./capture.js?v=44";
-import { ProfileView, paintProfile, PROFILE_LEGEND, SIGHT_COLORS } from "./profileview.js?v=44";
-import { lzVisibility } from "./los.js?v=44";
-import { analyzeLz, assessLz, drawRose, HELI_LEN } from "./lzcheck.js?v=44";
-import { listMissions, saveMission, deleteMission, exportText, importText, sanitize } from "./missions.js?v=44";
-import { initTutorial } from "./tutorial.js?v=44";
-import { initChangelog, APP_VERSION } from "./changelog.js?v=44";
-import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=44";
-import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=44";
-import { loadObstacles, obstacleQuery } from "./obstacles.js?v=44";
-import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=44";
-import { renderPlate } from "./plate.js?v=44";
-import { googleTile, googleImageryProvider, setImageryKeys, setWms, wmsTile, wmsImageryProvider, wmsConfigured, wmsProbe, DEFAULT_WMS } from "./imagery.js?v=44";
-import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=44";
-import { SkyFx } from "./skyfx.js?v=44";
+import * as geo from "./geo.js?v=45";
+import { TerrariumTerrainProvider, sampleTerrarium } from "./terrain.js?v=45";
+import { getHelicopterDef } from "./models.js?v=45";
+import { buildTrajectory, makePath, turnRadius, smoothGroundProfile, levelProfile } from "./flight.js?v=45";
+import { VisualMode } from "./nvg.js?v=45";
+import { Hud } from "./hud.js?v=45";
+import { mountCockpit, moveCockpit } from "./cockpit.js?v=45";
+import { createCapture } from "./capture.js?v=45";
+import { ProfileView, paintProfile, PROFILE_LEGEND, SIGHT_COLORS } from "./profileview.js?v=45";
+import { lzVisibility } from "./los.js?v=45";
+import { analyzeLz, assessLz, drawRose, HELI_LEN } from "./lzcheck.js?v=45";
+import { listMissions, saveMission, deleteMission, exportText, importText, sanitize } from "./missions.js?v=45";
+import { initTutorial } from "./tutorial.js?v=45";
+import { initChangelog, APP_VERSION } from "./changelog.js?v=45";
+import { loadOsmBuildings, obstacleHeights, overpassQuery, buildingQuery } from "./buildings.js?v=45";
+import { findArea, areaData, saveArea, listAreas, deleteArea, estimateTiles, storageInfo } from "./areacache.js?v=45";
+import { loadObstacles, obstacleQuery } from "./obstacles.js?v=45";
+import { openMapPicker, getCurrentPosition } from "./mappicker.js?v=45";
+import { renderPlate, drawAerial } from "./plate.js?v=45";
+import { googleTile, googleImageryProvider, setImageryKeys, setWms, wmsTile, wmsImageryProvider, wmsConfigured, wmsProbe, DEFAULT_WMS } from "./imagery.js?v=45";
+import { sunMoon, events as astroEvents, assess, LIGHT_LABEL, relText } from "./astro.js?v=45";
+import { SkyFx } from "./skyfx.js?v=45";
 
 const Cesium = window.Cesium;
 const { NM, FT, KT } = geo;
@@ -3780,7 +3780,7 @@ $("platePptx").addEventListener("click", async () => {
   const b = $("platePptx");
   b.disabled = true;
   try {
-    const { exportPlatePptx } = await import("./pptx.js?v=44");
+    const { exportPlatePptx } = await import("./pptx.js?v=45");
     await exportPlatePptx(lastVector, plateName);
   } catch (e) {
     console.error(e);
@@ -3941,11 +3941,12 @@ async function makeBriefing() {
   const say = (t) => !brCancel && loading(null, t);
   osmErrors = [];
   clearBriefing();
-  let mapFail = 0;
+  let mapFail = 0,
+    ovFail = false;
   try {
     loading("Briefing-Paket wird erstellt", "Flugwege werden berechnet …");
     if (data.source !== cfg.source) await setupData();
-    const { overviewPage, lzPage, toJpeg } = await import("./briefing.js?v=44");
+    const { overviewPage, lzPage, toJpeg } = await import("./briefing.js?v=45");
     const flights = await planFlights(mAll, say);
     for (const f of flights)
       f.tEnd = isFinite(f.traj.times.liftoff) ? Math.min(f.traj.total, f.traj.times.liftoff + AC_LINGER) : f.traj.total;
@@ -3975,7 +3976,6 @@ async function makeBriefing() {
     };
 
     // ---- Seite 1: Übersicht ----
-    const kx = Math.cos(mAll.ip.lat * DEG) * 111320;
     const worst = (a) => (!a ? null : ["bad", "warn", "good"].find((l) => [a.slope.level, a.size.level, a.approach.level, a.departure.level].includes(l)));
     const notes = [];
     for (const f of order) {
@@ -4004,10 +4004,15 @@ async function makeBriefing() {
     notes.sort((x, y) => ["bad", "warn", "good"].indexOf(x.level) - ["bad", "warn", "good"].indexOf(y.level));
     if (cfg.plRemarks) notes.push({ level: "info", text: `Remarks: ${cfg.plRemarks}` });
     for (const l of plateAstro(mAll).slice(1)) notes.push({ level: l.startsWith("!") ? "warn" : "info", text: l.replace(/^!/, "") });
-    step("Übersicht wird gezeichnet …");
+    step("Übersicht: Luftbild wird geladen …");
+    pauseRendering(true);
+    // Luftbildquelle wie bei der Plate (auch wenn dort Topo oder OSM gewählt ist)
+    const ovMap = {};
+    plateSources(ovMap);
+    await applyPlateMap(ovMap);
     await add(
       "Übersicht",
-      overviewPage({
+      await overviewPage({
         title: `BRIEFING · ${title}`,
         sub: `${dateTxt} · Zeiten ${cfg.apTz === "utc" ? "UTC (Z)" : "Ortszeit"}`,
         foot,
@@ -4042,20 +4047,26 @@ async function makeBriefing() {
         }),
         rowColors: order.map((f) => f.leg.color),
         sketch: {
+          ip: mAll.ip,
           legs: order.map((f) => ({
-            x: (f.leg.tgt.lon - mAll.ip.lon) * kx,
-            y: (f.leg.tgt.lat - mAll.ip.lat) * 111320,
+            lat: f.leg.tgt.lat,
+            lon: f.leg.tgt.lon,
             color: f.leg.color,
             label: `${f.leg.cs ? f.leg.cs + " · " : ""}${f.leg.name}`,
             dep: f.leg.depTrue,
           })),
+          map: async (ctx, rect, center, mpp) => {
+            const r = await drawAerial(ctx, rect, center, mpp, ovMap);
+            if (!r.ok) ovFail = true;
+            return r;
+          },
+          credit: () => `Luftbild: ${ovMap.aerialName}`,
         },
         notes,
       }),
     );
 
     // ---- je Anflug: Plate und LZ-Blatt ----
-    pauseRendering(true);
     const cv = document.createElement("canvas");
     for (const [k, f] of order.entries()) {
       const l = f.leg;
@@ -4092,6 +4103,7 @@ async function makeBriefing() {
       .join("");
     $("brStatus").textContent = [
       osmErrors.length ? `⚠ Nicht geladen: ${[...new Set(osmErrors)].join(", ")}` : "",
+      ovFail ? "⚠ Luftbild der Übersicht nicht erreichbar" : "",
       mapFail ? `⚠ Kartenkacheln bei ${mapFail} Plate(s) nicht erreichbar` : "",
     ]
       .filter(Boolean)
@@ -4125,7 +4137,7 @@ $("briefDlg").addEventListener("close", clearBriefing);
 $("brPdf").addEventListener("click", async () => {
   const sel = [...document.querySelectorAll("#brPages input:checked")].map((c) => brPages[+c.dataset.i]);
   if (!sel.length) return;
-  const { makePdf } = await import("./pdf.js?v=44");
+  const { makePdf } = await import("./pdf.js?v=45");
   const name = (cfg.missionName || "").trim() || "Anflugplanung";
   saveBlob(makePdf(sel, `Briefing ${name}`), `Briefing_${fileName(name)}.pdf`);
 });

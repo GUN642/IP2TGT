@@ -1,9 +1,9 @@
 // Target Approach Plate: Kopfzeile, links Strecke IP -> TGT (Kurs oben), rechts LZ-Detail
 // mit LZ-Kreis, An-/Abflug und Abstandsmaßen zu Hindernissen. Zeichnung auf Canvas.
 
-import * as geo from "./geo.js?v=44";
-import { isBlankImage } from "./imagery.js?v=44";
-import { SYMBOLS } from "./symbols.js?v=44";
+import * as geo from "./geo.js?v=45";
+import { isBlankImage } from "./imagery.js?v=45";
+import { SYMBOLS } from "./symbols.js?v=45";
 
 const DEG = Math.PI / 180;
 const R_EARTH = 6371008.8;
@@ -372,6 +372,26 @@ async function drawMap(ctx, rect, center, courseDeg, mpp, tiles) {
       dy = (mercY(lat, z) - cy) * s;
     return { x: mx + dx * ca - dy * sa, y: my + dx * sa + dy * ca };
   };
+}
+
+/**
+ * Luftbild (Nord oben) für die Übersichtskarte im Briefing-Paket. P wie bei renderPlate (tileSource,
+ * capture, basemap). Liefert { project, ok } – ok = false, wenn kein Bild geladen werden konnte.
+ */
+export async function drawAerial(ctx, rect, center, mpp, P) {
+  const tiles = {
+    alive: () => true,
+    basemap: P.basemap === "globe" ? "globe" : "aerial",
+    source: P.tileSource || null,
+    capture: P.capture || null,
+    maxZoom: 19,
+    ok: 0,
+    fail: 0,
+    diag: { google: { ok: 0, fail: 0 }, errors: [] },
+  };
+  const project = await drawMap(ctx, rect, center, 0, mpp, tiles);
+  const captured = (tiles.diag.capture || 0) - (tiles.diag.captureBlank || 0);
+  return { project, ok: tiles.ok > 0 || captured > 0 };
 }
 
 // ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 // Briefing-Paket: Übersicht, Approach Plates und LZ-Blätter als Seiten (Canvas, weißer Grund, A4 quer).
 
-import { assessLz, drawRose, LZ_COLORS_LEVEL } from "./lzcheck.js?v=44";
-import { paintProfile, PROFILE_LEGEND_LIGHT, SIGHT_COLORS } from "./profileview.js?v=44";
+import { assessLz, drawRose, LZ_COLORS_LEVEL } from "./lzcheck.js?v=45";
+import { paintProfile, PROFILE_LEGEND_LIGHT, SIGHT_COLORS } from "./profileview.js?v=45";
 
 export const PAGE_W = 2000;
 export const PAGE_H = 1400;
@@ -66,9 +66,9 @@ function heading(g, t, x, y) {
 
 /**
  * Übersicht. o: { title, sub, foot, meta: [[Label, Wert]], cols: [[Titel, Gewicht]], rows: [[…]], rowColors,
- *                 sketch: { ip, legs: [{ x, y, color, label, dep }] } in m um den IP, notes: [{level, text}] }
+ *                 sketch: { ip, legs: [{ lat, lon, color, label, dep }], map(ctx, rect, center, mpp), credit() }, notes: [{level, text}] }
  */
-export function overviewPage(o) {
+export async function overviewPage(o) {
   const { c, g } = page(o.title, o.sub, o.foot);
   let y = 150;
   // Kopfangaben
@@ -133,11 +133,11 @@ export function overviewPage(o) {
     g.stroke();
   });
   y += 40;
-  // unten links: Skizze (Nord oben), unten rechts: Hinweise
+  // unten links: Übersichtskarte (Nord oben), unten rechts: Hinweise
   const h = PAGE_H - 60 - y;
-  const sw = 900;
-  heading(g, "Skizze (Nord oben)", M, y);
-  drawSketch(g, o.sketch, M, y + 20, sw, h - 20);
+  const sw = 1080;
+  heading(g, "Übersicht (Nord oben)", M, y);
+  await drawSketch(g, o.sketch, M, y + 20, sw, h - 20);
   const nx = M + sw + 60,
     nw = PAGE_W - M - nx;
   heading(g, "Hinweise", nx, y);
@@ -160,63 +160,165 @@ export function overviewPage(o) {
   return c;
 }
 
-function drawSketch(g, s, x, y, w, h) {
+/** Übersichtskarte (Nord oben) mit Luftbild; ohne Luftbild Skizze auf weißem Grund */
+async function drawSketch(g, s, x, y, w, h) {
+  const kx = 111320 * Math.cos((s.ip.lat * Math.PI) / 180),
+    ky = 111320;
+  const px = [0, ...s.legs.map((l) => (l.lon - s.ip.lon) * kx)],
+    py = [0, ...s.legs.map((l) => (l.lat - s.ip.lat) * ky)];
+  const x0 = Math.min(...px), x1 = Math.max(...px), y0 = Math.min(...py), y1 = Math.max(...py);
+  // Rand für Beschriftungen und Abflugpfeile
+  const mpp = Math.max((x1 - x0) / (w - 340), (y1 - y0) / (h - 170), 0.4);
+  const mid = { lat: s.ip.lat + (y0 + y1) / 2 / ky, lon: s.ip.lon + (x0 + x1) / 2 / kx };
+  const rect = { x, y, w, h };
+  let map = null;
+  if (s.map) {
+    map = await s.map(g, rect, mid, mpp).catch((e) => {
+      console.warn("Übersichtskarte", e);
+      return null;
+    });
+    if (!map?.ok) {
+      map = null;
+      g.fillStyle = "#fff";
+      g.fillRect(x, y, w, h);
+    }
+  }
+  const P = map?.project || ((lat, lon) => ({ x: x + w / 2 + ((lon - mid.lon) * kx) / mpp, y: y + h / 2 - ((lat - mid.lat) * ky) / mpp }));
   g.save();
-  g.strokeStyle = LINE;
-  g.lineWidth = 1.5;
-  g.strokeRect(x, y, w, h);
   g.beginPath();
   g.rect(x, y, w, h);
   g.clip();
-  const px = [0, ...s.legs.map((l) => l.x)],
-    py = [0, ...s.legs.map((l) => l.y)];
-  const x0 = Math.min(...px), x1 = Math.max(...px), y0 = Math.min(...py), y1 = Math.max(...py);
-  const pad = 80;
-  const k = Math.min((w - 2 * pad - 130) / Math.max(x1 - x0, 1), (h - 2 * pad) / Math.max(y1 - y0, 1));
-  const X = (v) => x + (w - 130) / 2 + (v - (x0 + x1) / 2) * k,
-    Y = (v) => y + h / 2 - (v - (y0 + y1) / 2) * k;
-  const used = [];
-  for (const l of s.legs) {
-    g.strokeStyle = l.color;
-    g.lineWidth = 4;
+  g.lineCap = "round";
+  const ip = P(s.ip.lat, s.ip.lon);
+  const legs = s.legs.map((l) => {
+    const q = P(l.lat, l.lon),
+      a = (l.dep * Math.PI) / 180;
+    return { ...l, q, d: { x: q.x + 62 * Math.sin(a), y: q.y - 62 * Math.cos(a) } };
+  });
+  const stroke = (a, b, col, wd, dash = []) => {
+    g.setLineDash(dash);
+    g.strokeStyle = col;
+    g.lineWidth = wd;
     g.beginPath();
-    g.moveTo(X(0), Y(0));
-    g.lineTo(X(l.x), Y(l.y));
-    g.stroke();
-    // Abflugrichtung
-    g.setLineDash([9, 7]);
-    g.beginPath();
-    g.moveTo(X(l.x), Y(l.y));
-    g.lineTo(X(l.x) + 58 * Math.sin((l.dep * Math.PI) / 180), Y(l.y) - 58 * Math.cos((l.dep * Math.PI) / 180));
+    g.moveTo(a.x, a.y);
+    g.lineTo(b.x, b.y);
     g.stroke();
     g.setLineDash([]);
+  };
+  // erst alle dunklen Ränder, dann alle Farben – sonst verdecken die Ränder nahe am IP die Nachbarrouten
+  for (const edge of map ? [true, false] : [false])
+    for (const l of legs) {
+      stroke(ip, l.q, edge ? "rgba(0,0,0,0.6)" : l.color, edge ? 8 : 4);
+      stroke(l.q, l.d, edge ? "rgba(0,0,0,0.6)" : l.color, edge ? 8 : 4, [10, 10]);
+    }
+  for (const l of legs) {
     g.fillStyle = l.color;
-    g.strokeStyle = "#fff";
+    g.strokeStyle = map ? "#000" : "#fff";
     g.lineWidth = 2;
     g.beginPath();
-    g.arc(X(l.x), Y(l.y), 10, 0, 2 * Math.PI);
+    g.arc(l.q.x, l.q.y, 10, 0, 2 * Math.PI);
     g.fill();
     g.stroke();
   }
-  g.font = font(20, 700);
-  for (const l of s.legs) {
-    const tw = g.measureText(l.label).width;
-    let tx = X(l.x) + 18, ty = Y(l.y);
-    if (tx + tw > x + w - 8) tx = X(l.x) - 18 - tw;
-    // Beschriftungen untereinander ausweichen lassen
-    for (let n = 0; n < 40 && used.some((u) => Math.abs(u[1] - ty) < 25 && tx < u[0] + u[2] && u[0] < tx + tw); n++) ty += 13;
-    used.push([tx, ty, tw]);
-    g.fillStyle = "rgba(255,255,255,0.85)";
-    g.fillRect(tx - 3, ty - 13, tw + 6, 26);
-    g.fillStyle = INK;
-    g.fillText(l.label, tx, ty + 1);
-  }
-  g.fillStyle = "#c97a00";
-  g.fillRect(X(0) - 11, Y(0) - 11, 22, 22);
-  g.font = font(22, 800);
+  g.fillStyle = "#ffb347";
+  g.strokeStyle = "#000";
+  g.lineWidth = 2;
+  g.fillRect(ip.x - 11, ip.y - 11, 22, 22);
+  g.strokeRect(ip.x - 11, ip.y - 11, 22, 22);
+
+  // Beschriftungen: Platz neben dem Punkt suchen, der Routen, Punkte und andere Kästen frei lässt
+  const segPts = (a, b) => Array.from({ length: 41 }, (_, i) => [a.x + ((b.x - a.x) * i) / 40, a.y + ((b.y - a.y) * i) / 40]);
+  const busy = legs.flatMap((l) => [...segPts(ip, l.q), ...segPts(l.q, l.d)]);
+  const boxes = [
+    { x: x + w - 230, y: y + h - 62, w: 230, h: 62 }, // Maßstab
+    { x: x + 6, y: y + 6, w: 52, h: 66 }, // Nordpfeil
+  ];
+  const label = (t, p, r, fs, col = GREY) => {
+    g.font = font(fs, 800);
+    const bw = g.measureText(t).width + 16,
+      bh = fs + 12;
+    let best = null;
+    for (let k = 0; k < 9; k++)
+      for (const [cx, cy] of [[p.x + r, p.y - bh / 2], [p.x - r - bw, p.y - bh / 2], [p.x - bw / 2, p.y - r - bh], [p.x - bw / 2, p.y + r]])
+        for (const sg of k ? [-1, 1] : [1]) {
+          const b = { x: cx, y: cy + sg * k * (bh + 3), w: bw, h: bh };
+          if (b.x < x + 4 || b.y < y + 4 || b.x + bw > x + w - 4 || b.y + bh > y + h - 4) continue;
+          const hit = boxes.filter((o) => b.x < o.x + o.w + 3 && o.x < b.x + b.w + 3 && b.y < o.y + o.h && o.y < b.y + b.h).length;
+          const on = busy.filter(([u, v]) => u > b.x - 4 && u < b.x + bw + 4 && v > b.y - 4 && v < b.y + bh + 4).length;
+          const cost = hit * 1000 + on * 12 + k * 10;
+          if (!best || cost < best.cost) best = { ...b, cost, k };
+        }
+    if (!best) return null;
+    boxes.push(best);
+    // weit versetzte Beschriftung mit dem Punkt verbinden
+    const line = () => {
+      if (best.k > 1) stroke(p, { x: Math.min(Math.max(p.x, best.x), best.x + bw), y: Math.min(Math.max(p.y, best.y), best.y + bh) }, col, 2);
+    };
+    const box = () => {
+      g.fillStyle = "rgba(255,255,255,0.92)";
+      g.fillRect(best.x, best.y, bw, bh);
+      g.strokeStyle = "rgba(0,0,0,0.45)";
+      g.lineWidth = 1;
+      g.strokeRect(best.x, best.y, bw, bh);
+      g.font = font(fs, 800);
+      g.fillStyle = INK;
+      g.fillText(t, best.x + 8, best.y + bh / 2 + 1);
+      // Farbe der Route am Rand der Beschriftung
+      g.fillStyle = col;
+      g.fillRect(best.x, best.y, 4, bh);
+    };
+    return { line, box };
+  };
+  const draw = [label("IP", ip, 18, 22, "#ffb347"), ...legs.map((l) => label(l.label, l.q, 18, 20, l.color))];
+  for (const d of draw) d?.line();
+  for (const d of draw) d?.box();
+
+  // Nordpfeil und Maßstab
+  g.fillStyle = "rgba(255,255,255,0.88)";
+  g.fillRect(x + 8, y + 8, 44, 60);
   g.fillStyle = INK;
-  g.fillText("IP", X(0) - 46, Y(0));
+  g.beginPath();
+  g.moveTo(x + 30, y + 13);
+  g.lineTo(x + 40, y + 36);
+  g.lineTo(x + 30, y + 30);
+  g.lineTo(x + 20, y + 36);
+  g.fill();
+  g.font = font(20, 800);
+  g.textAlign = "center";
+  g.fillText("N", x + 30, y + 53);
+  const len = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000].filter((m) => m / mpp <= 190).pop() || 50;
+  const sw = len / mpp,
+    sx = x + w - 20 - sw,
+    sy = y + h - 16;
+  g.fillStyle = "rgba(255,255,255,0.88)";
+  g.fillRect(sx - 12, sy - 36, sw + 24, 46);
+  g.strokeStyle = INK;
+  g.lineWidth = 3;
+  g.lineCap = "butt";
+  g.beginPath();
+  g.moveTo(sx, sy - 8);
+  g.lineTo(sx, sy);
+  g.lineTo(sx + sw, sy);
+  g.lineTo(sx + sw, sy - 8);
+  g.stroke();
+  g.fillStyle = INK;
+  g.font = font(17, 700);
+  g.fillText(len < 1000 ? `${len} m` : `${len / 1000} km`, sx + sw / 2, sy - 21);
+  g.textAlign = "left";
+  // Quelle
+  if (map && s.credit) {
+    g.font = font(14, 600);
+    const cw = g.measureText(s.credit()).width;
+    g.fillStyle = "rgba(0,0,0,0.55)";
+    g.fillRect(x, y + h - 22, cw + 14, 22);
+    g.fillStyle = "#fff";
+    g.fillText(s.credit(), x + 7, y + h - 10);
+  }
   g.restore();
+  g.strokeStyle = LINE;
+  g.lineWidth = 1.5;
+  g.strokeRect(x, y, w, h);
+  return !!map;
 }
 
 /** LZ-Blatt: Höhenprofil + Sektorrose + Bewertung. o: { title, sub, foot, flight, profOpt, lz, lzOpt, sight } */
